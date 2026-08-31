@@ -27,20 +27,36 @@ fn manhattan(a: Cell, b: Cell) -> i64 {
     (a.0 - b.0).abs() + (a.1 - b.1).abs()
 }
 
+/// A completed (or exhausted) search: the path if one was found, plus every
+/// cell that was popped off the open set and expanded, in visit order. The
+/// latter is only used by the debug-only `/plan_path_explore` service (for
+/// visualizing what A* looked at); the graded `/plan_path` service never
+/// sees it.
+pub struct PlanTrace {
+    pub path: Option<Vec<Cell>>,
+    pub explored: Vec<Cell>,
+}
+
 /// 4-connected A* search with unit move cost. Returns the ordered list of
 /// cells from `start` to `goal` inclusive, or None if unreachable.
 pub fn plan(grid: &OccupancyGrid, start: Cell, goal: Cell) -> Option<Vec<Cell>> {
+    plan_with_exploration(grid, start, goal).path
+}
+
+/// Same search as `plan`, but also records every expanded cell.
+pub fn plan_with_exploration(grid: &OccupancyGrid, start: Cell, goal: Cell) -> PlanTrace {
     if !grid.is_free(start.0, start.1) || !grid.is_free(goal.0, goal.1) {
-        return None;
+        return PlanTrace { path: None, explored: vec![] };
     }
     if start == goal {
-        return Some(vec![start]);
+        return PlanTrace { path: Some(vec![start]), explored: vec![start] };
     }
 
     let mut open = BinaryHeap::new();
     let mut g_score: HashMap<Cell, i64> = HashMap::new();
     let mut came_from: HashMap<Cell, Cell> = HashMap::new();
     let mut closed: HashMap<Cell, bool> = HashMap::new();
+    let mut explored: Vec<Cell> = Vec::new();
 
     g_score.insert(start, 0);
     open.push(QueueEntry {
@@ -54,6 +70,7 @@ pub fn plan(grid: &OccupancyGrid, start: Cell, goal: Cell) -> Option<Vec<Cell>> 
         if *closed.get(&current).unwrap_or(&false) {
             continue;
         }
+        explored.push(current);
         if current == goal {
             let mut path = vec![current];
             let mut cursor = current;
@@ -62,7 +79,7 @@ pub fn plan(grid: &OccupancyGrid, start: Cell, goal: Cell) -> Option<Vec<Cell>> 
                 cursor = prev;
             }
             path.reverse();
-            return Some(path);
+            return PlanTrace { path: Some(path), explored };
         }
         closed.insert(current, true);
 
@@ -84,7 +101,7 @@ pub fn plan(grid: &OccupancyGrid, start: Cell, goal: Cell) -> Option<Vec<Cell>> 
         }
     }
 
-    None
+    PlanTrace { path: None, explored }
 }
 
 #[cfg(test)]

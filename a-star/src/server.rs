@@ -90,7 +90,7 @@ fn handle_client(id: u64, stream: TcpStream, broker: Arc<Broker>) {
                 // so) when the service actually needs it, so heap calls and
                 // other connections' pub/sub traffic are never blocked by a
                 // slow /plan_path search.
-                let map = if service == "/plan_path" { broker.get_map() } else { None };
+                let map = if service == "/plan_path" || service == "/plan_path_explore" { broker.get_map() } else { None };
                 let outcome = services::dispatch(&service, args, map.as_ref());
 
                 if let Some((topic, payload)) = &outcome.publish {
