@@ -196,7 +196,7 @@ mod tests {
         let mut queue = VecDeque::new();
         queue.push_back(start);
         while let Some(cur) = queue.pop_front() {
-            let d = visited[&cur];
+            let d = *visited.get(&cur).unwrap();
             if cur == goal {
                 return Some(d);
             }

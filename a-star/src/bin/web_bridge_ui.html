@@ -1,0 +1,538 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>AutoRob Project 1 — Interactive Console</title>
+<style>
+  :root {
+    --bg: #0f1420;
+    --panel: #171e2e;
+    --panel-border: #2a3348;
+    --text: #e6e9f0;
+    --muted: #8b93a7;
+    --accent: #5b8cff;
+    --accent-2: #33d17a;
+    --danger: #ff5b6b;
+    --free: #232c40;
+    --blocked: #4a3446;
+    --grid-line: #2a3348;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-size: 14px;
+  }
+  header {
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--panel-border);
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+  }
+  header h1 { font-size: 16px; margin: 0; }
+  header span { color: var(--muted); font-size: 12px; }
+  main {
+    display: grid;
+    grid-template-columns: minmax(360px, 640px) minmax(320px, 420px);
+    gap: 16px;
+    padding: 16px;
+    align-items: start;
+  }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    padding: 14px;
+    margin-bottom: 16px;
+  }
+  .panel h2 {
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+    margin: 0 0 10px 0;
+  }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+  label { color: var(--muted); font-size: 12px; }
+  input[type=number], input[type=text] {
+    background: #0d1320;
+    border: 1px solid var(--panel-border);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 5px 7px;
+    width: 72px;
+    font-size: 13px;
+  }
+  textarea {
+    background: #0d1320;
+    border: 1px solid var(--panel-border);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 8px;
+    width: 100%;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    resize: vertical;
+  }
+  button {
+    background: #232c40;
+    border: 1px solid var(--panel-border);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #0b0f18; font-weight: 600; }
+  button.primary:hover { filter: brightness(1.08); }
+  button.mode-active { background: var(--accent); border-color: var(--accent); color: #0b0f18; }
+  button.ghost { background: transparent; }
+  canvas {
+    background: var(--free);
+    border-radius: 8px;
+    border: 1px solid var(--panel-border);
+    display: block;
+    cursor: crosshair;
+    max-width: 100%;
+  }
+  .legend { display: flex; gap: 14px; margin-top: 8px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+  .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  .status {
+    padding: 8px 10px;
+    border-radius: 6px;
+    font-size: 13px;
+    margin-top: 8px;
+    display: none;
+  }
+  .status.ok { display: block; background: rgba(51, 209, 122, 0.12); color: var(--accent-2); border: 1px solid rgba(51, 209, 122, 0.3); }
+  .status.err { display: block; background: rgba(255, 91, 107, 0.12); color: var(--danger); border: 1px solid rgba(255, 91, 107, 0.3); }
+  .status.info { display: block; background: rgba(91, 140, 255, 0.12); color: var(--accent); border: 1px solid rgba(91, 140, 255, 0.3); }
+  .log {
+    max-height: 340px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column-reverse;
+    gap: 6px;
+  }
+  .log-entry {
+    border: 1px solid var(--panel-border);
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+  }
+  .log-entry .meta { color: var(--muted); margin-bottom: 3px; }
+  .log-entry pre { margin: 2px 0 0 0; white-space: pre-wrap; word-break: break-all; }
+  .log-entry.err { border-color: rgba(255, 91, 107, 0.4); }
+  .log-entry.ok { border-color: rgba(51, 209, 122, 0.25); }
+  code.pill { background: #0d1320; border: 1px solid var(--panel-border); border-radius: 4px; padding: 1px 5px; }
+  .conn-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: var(--muted); }
+  .conn-dot.up { background: var(--accent-2); }
+  .conn-dot.down { background: var(--danger); }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>AutoRob Project 1 — Interactive Console</h1>
+  <span>bridging this page ↔ rosbridge_server at 127.0.0.1:9095 over TCP/JSON</span>
+  <span style="margin-left:auto; display:flex; align-items:center; gap:6px;">
+    <span class="conn-dot" id="connDot"></span>
+    <span id="connLabel">checking connection…</span>
+  </span>
+</header>
+
+<main>
+  <div>
+    <div class="panel">
+      <h2>Map Editor</h2>
+      <div class="row">
+        <label>width <input type="number" id="gw" value="20" min="1" max="80"></label>
+        <label>height <input type="number" id="gh" value="20" min="1" max="80"></label>
+        <label>resolution <input type="number" id="gres" value="1.0" step="0.1" min="0.01"></label>
+        <label>origin x <input type="number" id="gox" value="0" step="0.5"></label>
+        <label>origin y <input type="number" id="goy" value="0" step="0.5"></label>
+      </div>
+      <div class="row">
+        <button id="newGridBtn">New Grid</button>
+        <button id="clearBtn" class="ghost">Clear Obstacles</button>
+        <label>random density % <input type="number" id="density" value="20" min="0" max="90" style="width:56px"></label>
+        <button id="randomBtn" class="ghost">Randomize</button>
+      </div>
+      <div class="row">
+        <button id="modeObstacle" class="mode-active">✏️ Draw Obstacles</button>
+        <button id="modeStart">🟢 Set Start</button>
+        <button id="modeGoal">🔴 Set Goal</button>
+      </div>
+      <canvas id="grid" width="600" height="600"></canvas>
+      <div class="legend">
+        <span><span class="swatch" style="background:var(--free)"></span>free</span>
+        <span><span class="swatch" style="background:var(--blocked)"></span>obstacle</span>
+        <span><span class="swatch" style="background:#33d17a"></span>start</span>
+        <span><span class="swatch" style="background:#ff5b6b"></span>goal</span>
+        <span><span class="swatch" style="background:#5b8cff"></span>planned path</span>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button id="publishMapBtn" class="primary">Publish /map</button>
+        <label>tolerance <input type="number" id="tolerance" value="0" step="0.1" min="0"></label>
+        <button id="planBtn" class="primary">Plan Path</button>
+      </div>
+      <div class="status" id="mapStatus"></div>
+    </div>
+  </div>
+
+  <div>
+    <div class="panel">
+      <h2>/heapify &amp; /heap_sort</h2>
+      <div class="row">
+        <input type="text" id="heapInput" placeholder="3, 1, 2, -5.5, 0" style="width:100%">
+      </div>
+      <div class="row">
+        <button id="heapifyBtn">Call /heapify</button>
+        <button id="heapSortBtn">Call /heap_sort</button>
+      </div>
+      <div class="status" id="heapStatus"></div>
+    </div>
+
+    <div class="panel">
+      <h2>Raw message</h2>
+      <textarea id="rawInput" rows="4">{"op":"call_service","service":"/heapify","id":"raw-1","args":{"values":[3,1,2]}}</textarea>
+      <div class="row" style="margin-top:8px">
+        <button id="rawSendBtn">Send</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Request / Response Log</h2>
+      <div class="log" id="log"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+"use strict";
+
+// ---------- state ----------
+let gw = 20, gh = 20, resolution = 1.0, originX = 0, originY = 0;
+let cells = new Uint8Array(gw * gh); // 0 = free, 100 = blocked
+let start = null, goal = null;       // {x, y} cell coords
+let mode = "obstacle";
+let lastPathCells = [];
+let callCounter = 0;
+let paintValue = 0;
+let painting = false;
+
+const canvas = document.getElementById("grid");
+const ctx = canvas.getContext("2d");
+
+function cellSize() {
+  const maxDim = Math.max(gw, gh);
+  return Math.max(6, Math.min(28, Math.floor(600 / maxDim)));
+}
+
+function resizeCanvas() {
+  const cs = cellSize();
+  canvas.width = gw * cs;
+  canvas.height = gh * cs;
+}
+
+function idx(x, y) { return y * gw + x; }
+
+function newGrid(width, height, res, ox, oy) {
+  gw = width; gh = height; resolution = res; originX = ox; originY = oy;
+  cells = new Uint8Array(gw * gh);
+  start = null; goal = null;
+  lastPathCells = [];
+  resizeCanvas();
+  draw();
+}
+
+function cellToWorld(cx, cy) {
+  return [originX + (cx + 0.5) * resolution, originY + (cy + 0.5) * resolution];
+}
+
+function worldToCell(wx, wy) {
+  return [Math.floor((wx - originX) / resolution), Math.floor((wy - originY) / resolution)];
+}
+
+function draw() {
+  const cs = cellSize();
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  for (let y = 0; y < gh; y++) {
+    for (let x = 0; x < gw; x++) {
+      ctx.fillStyle = cells[idx(x, y)] >= 50 ? getCss("--blocked") : getCss("--free");
+      ctx.fillRect(x * cs, y * cs, cs, cs);
+    }
+  }
+  ctx.strokeStyle = getCss("--grid-line");
+  ctx.lineWidth = 1;
+  for (let x = 0; x <= gw; x++) {
+    ctx.beginPath(); ctx.moveTo(x * cs + 0.5, 0); ctx.lineTo(x * cs + 0.5, gh * cs); ctx.stroke();
+  }
+  for (let y = 0; y <= gh; y++) {
+    ctx.beginPath(); ctx.moveTo(0, y * cs + 0.5); ctx.lineTo(gw * cs, y * cs + 0.5); ctx.stroke();
+  }
+
+  if (lastPathCells.length > 1) {
+    ctx.strokeStyle = getCss("--accent");
+    ctx.lineWidth = Math.max(2, cs / 6);
+    ctx.beginPath();
+    lastPathCells.forEach(([x, y], i) => {
+      const px = x * cs + cs / 2, py = y * cs + cs / 2;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    });
+    ctx.stroke();
+  }
+
+  if (start) fillMarker(start, "#33d17a", cs);
+  if (goal) fillMarker(goal, "#ff5b6b", cs);
+}
+
+function fillMarker([x, y], color, cs) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(x * cs + cs / 2, y * cs + cs / 2, Math.max(3, cs / 3), 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function getCss(varName) {
+  return getComputedStyle(document.documentElement).getPropertyValue(varName).trim();
+}
+
+function cellFromEvent(evt) {
+  const rect = canvas.getBoundingClientRect();
+  const cs = cellSize();
+  const x = Math.floor((evt.clientX - rect.left) * (canvas.width / rect.width) / cs);
+  const y = Math.floor((evt.clientY - rect.top) * (canvas.height / rect.height) / cs);
+  if (x < 0 || y < 0 || x >= gw || y >= gh) return null;
+  return [x, y];
+}
+
+canvas.addEventListener("mousedown", (evt) => {
+  const c = cellFromEvent(evt);
+  if (!c) return;
+  const [x, y] = c;
+  if (mode === "obstacle") {
+    painting = true;
+    paintValue = cells[idx(x, y)] >= 50 ? 0 : 100;
+    cells[idx(x, y)] = paintValue;
+  } else if (mode === "start") {
+    start = [x, y];
+  } else if (mode === "goal") {
+    goal = [x, y];
+  }
+  draw();
+});
+canvas.addEventListener("mousemove", (evt) => {
+  if (!painting) return;
+  const c = cellFromEvent(evt);
+  if (!c) return;
+  const [x, y] = c;
+  cells[idx(x, y)] = paintValue;
+  draw();
+});
+window.addEventListener("mouseup", () => { painting = false; });
+
+document.getElementById("modeObstacle").addEventListener("click", () => setMode("obstacle"));
+document.getElementById("modeStart").addEventListener("click", () => setMode("start"));
+document.getElementById("modeGoal").addEventListener("click", () => setMode("goal"));
+function setMode(m) {
+  mode = m;
+  ["modeObstacle", "modeStart", "modeGoal"].forEach((id) => document.getElementById(id).classList.remove("mode-active"));
+  document.getElementById("mode" + m[0].toUpperCase() + m.slice(1)).classList.add("mode-active");
+}
+
+document.getElementById("newGridBtn").addEventListener("click", () => {
+  const w = parseInt(document.getElementById("gw").value, 10) || 20;
+  const h = parseInt(document.getElementById("gh").value, 10) || 20;
+  const res = parseFloat(document.getElementById("gres").value) || 1.0;
+  const ox = parseFloat(document.getElementById("gox").value) || 0;
+  const oy = parseFloat(document.getElementById("goy").value) || 0;
+  newGrid(w, h, res, ox, oy);
+});
+document.getElementById("clearBtn").addEventListener("click", () => {
+  cells.fill(0); draw();
+});
+document.getElementById("randomBtn").addEventListener("click", () => {
+  const density = (parseFloat(document.getElementById("density").value) || 0) / 100;
+  for (let i = 0; i < cells.length; i++) cells[i] = Math.random() < density ? 100 : 0;
+  draw();
+});
+
+// ---------- bridge I/O ----------
+function poseJson(cx, cy) {
+  const [wx, wy] = cellToWorld(cx, cy);
+  return {
+    header: { frame_id: "map" },
+    pose: {
+      position: { x: wx, y: wy, z: 0.0 },
+      orientation: { x: 0.0, y: 0.0, z: 0.0, w: 1.0 },
+    },
+  };
+}
+
+async function sendMessage(msg) {
+  const started = performance.now();
+  let outcome;
+  try {
+    const res = await fetch("/api/call", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(msg),
+    });
+    outcome = await res.json();
+  } catch (e) {
+    outcome = { ok: false, error: String(e) };
+  }
+  const ms = Math.round(performance.now() - started);
+  logEntry(msg, outcome, ms);
+  setConn(outcome.ok !== false);
+  return outcome;
+}
+
+function setConn(up) {
+  const dot = document.getElementById("connDot");
+  const label = document.getElementById("connLabel");
+  dot.classList.toggle("up", up);
+  dot.classList.toggle("down", !up);
+  label.textContent = up ? "bridge ↔ 127.0.0.1:9095 OK" : "cannot reach rosbridge_server (is `make run` active?)";
+}
+
+function logEntry(request, outcome, ms) {
+  const log = document.getElementById("log");
+  const div = document.createElement("div");
+  div.className = "log-entry " + (outcome.ok === false ? "err" : "ok");
+  const time = new Date().toLocaleTimeString();
+  div.innerHTML =
+    '<div class="meta">' + time + " · " + ms + "ms · " + (request.op || "?") +
+    (request.service ? " " + request.service : request.topic ? " " + request.topic : "") + "</div>" +
+    "<pre>&gt; " + escapeHtml(JSON.stringify(request)) + "</pre>" +
+    "<pre>&lt; " + escapeHtml(JSON.stringify(outcome)) + "</pre>";
+  log.appendChild(div);
+  while (log.children.length > 60) log.removeChild(log.firstChild);
+}
+
+function escapeHtml(s) {
+  return s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+}
+
+function showStatus(elId, kind, text) {
+  const el = document.getElementById(elId);
+  el.className = "status " + kind;
+  el.textContent = text;
+}
+
+// ---------- map / plan actions ----------
+document.getElementById("publishMapBtn").addEventListener("click", async () => {
+  const data = Array.from(cells);
+  const msg = {
+    op: "publish",
+    topic: "/map",
+    msg: {
+      header: { frame_id: "map" },
+      info: {
+        resolution: resolution,
+        width: gw,
+        height: gh,
+        origin: {
+          position: { x: originX, y: originY, z: 0.0 },
+          orientation: { x: 0.0, y: 0.0, z: 0.0, w: 1.0 },
+        },
+      },
+      data: data,
+    },
+  };
+  const outcome = await sendMessage(msg);
+  if (outcome.ok && (!outcome.response || outcome.response.level !== "error")) {
+    showStatus("mapStatus", "ok", "Map published (" + gw + "x" + gh + ", resolution " + resolution + ").");
+  } else {
+    const reason = outcome.error || (outcome.response && outcome.response.msg) || "unknown error";
+    showStatus("mapStatus", "err", "Publish failed: " + reason);
+  }
+});
+
+document.getElementById("planBtn").addEventListener("click", async () => {
+  if (!start || !goal) {
+    showStatus("mapStatus", "err", "Set both a start (green) and goal (red) cell first.");
+    return;
+  }
+  const tolerance = parseFloat(document.getElementById("tolerance").value) || 0;
+  const msg = {
+    op: "call_service",
+    service: "/plan_path",
+    id: "plan-" + (++callCounter),
+    args: {
+      start: poseJson(start[0], start[1]),
+      goal: poseJson(goal[0], goal[1]),
+      tolerance: tolerance,
+    },
+  };
+  const outcome = await sendMessage(msg);
+  const resp = outcome.response;
+  if (outcome.ok && resp && resp.result === true) {
+    const poses = resp.values.plan.poses;
+    lastPathCells = poses.map((p) => worldToCell(p.pose.position.x, p.pose.position.y));
+    draw();
+    showStatus("mapStatus", "ok", "Path found: " + poses.length + " cells.");
+  } else {
+    lastPathCells = [];
+    draw();
+    const reason = (resp && resp.status) || outcome.error || "unknown error";
+    showStatus("mapStatus", "err", "Plan failed: " + reason);
+  }
+});
+
+// ---------- heap panel ----------
+function parseNumberList(text) {
+  return text
+    .split(/[,\s]+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0)
+    .map(Number)
+    .filter((n) => !Number.isNaN(n));
+}
+
+document.getElementById("heapifyBtn").addEventListener("click", async () => {
+  const values = parseNumberList(document.getElementById("heapInput").value);
+  const msg = { op: "call_service", service: "/heapify", id: "heapify-" + (++callCounter), args: { values } };
+  const outcome = await sendMessage(msg);
+  reportHeapResult(outcome, "heap");
+});
+document.getElementById("heapSortBtn").addEventListener("click", async () => {
+  const numbers = parseNumberList(document.getElementById("heapInput").value);
+  const msg = { op: "call_service", service: "/heap_sort", id: "heapsort-" + (++callCounter), args: { numbers } };
+  const outcome = await sendMessage(msg);
+  reportHeapResult(outcome, "sorted");
+});
+function reportHeapResult(outcome, field) {
+  const resp = outcome.response;
+  if (outcome.ok && resp && resp.result === true) {
+    showStatus("heapStatus", "ok", field + " = [" + resp.values[field].join(", ") + "]");
+  } else {
+    const reason = (resp && resp.status) || outcome.error || "unknown error";
+    showStatus("heapStatus", "err", "Failed: " + reason);
+  }
+}
+
+// ---------- raw message panel ----------
+document.getElementById("rawSendBtn").addEventListener("click", async () => {
+  let parsed;
+  try {
+    parsed = JSON.parse(document.getElementById("rawInput").value);
+  } catch (e) {
+    alert("Invalid JSON: " + e);
+    return;
+  }
+  await sendMessage(parsed);
+});
+
+// ---------- boot ----------
+newGrid(gw, gh, resolution, originX, originY);
+sendMessage({ op: "call_service", service: "/heapify", id: "conn-check", args: { values: [] } });
+</script>
+</body>
+</html>

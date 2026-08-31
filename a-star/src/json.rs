@@ -51,9 +51,11 @@ impl fmt::Display for Json {
             Json::Bool(b) => write!(f, "{}", b),
             Json::Number(n) => {
                 if n.is_finite() {
-                    write!(f, "{}", n)
+                    write!(f, "{}", n)?;
+                    Ok(())
                 } else {
-                    write!(f, "0")
+                    write!(f, "0")?;
+                    Ok(())
                 }
             }
             Json::String(s) => write_json_string(f, s),
@@ -65,7 +67,8 @@ impl fmt::Display for Json {
                     }
                     write!(f, "{}", item)?;
                 }
-                write!(f, "]")
+                write!(f, "]")?;
+                Ok(())
             }
             Json::Object(fields) => {
                 write!(f, "{{")?;
@@ -76,7 +79,8 @@ impl fmt::Display for Json {
                     write_json_string(f, k)?;
                     write!(f, ":{}", v)?;
                 }
-                write!(f, "}}")
+                write!(f, "}}")?;
+                Ok(())
             }
         }
     }
@@ -95,7 +99,8 @@ fn write_json_string(f: &mut fmt::Formatter<'_>, s: &str) -> fmt::Result {
             c => write!(f, "{}", c)?,
         }
     }
-    write!(f, "\"")
+    write!(f, "\"")?;
+    Ok(())
 }
 
 #[derive(Debug)]
@@ -103,7 +108,8 @@ pub struct ParseError(pub String);
 
 impl fmt::Display for ParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "JSON parse error: {}", self.0)
+        write!(f, "JSON parse error: {}", self.0)?;
+        Ok(())
     }
 }
 
