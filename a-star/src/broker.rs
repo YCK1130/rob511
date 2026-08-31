@@ -80,9 +80,12 @@ impl Broker {
         st.map = Some(grid);
     }
 
-    pub fn with_map<T>(&self, f: impl FnOnce(Option<&OccupancyGrid>) -> T) -> T {
+    /// Clones the current map and immediately releases the broker lock, so
+    /// a slow consumer (e.g. A* over a large grid) never holds up unrelated
+    /// publishes, subscribes, or other service calls on other connections.
+    pub fn get_map(&self) -> Option<OccupancyGrid> {
         let st = self.state.lock().unwrap();
-        f(st.map.as_ref())
+        st.map.clone()
     }
 }
 

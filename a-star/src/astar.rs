@@ -139,4 +139,138 @@ mod tests {
         let grid = grid_from(3, 3, &["#..", "...", "..."]);
         assert!(plan(&grid, (0, 0), (2, 2)).is_none());
     }
+
+    #[test]
+    fn single_free_cell_grid_start_equals_goal() {
+        let grid = grid_from(1, 1, &["."]);
+        assert_eq!(plan(&grid, (0, 0), (0, 0)), Some(vec![(0, 0)]));
+    }
+
+    fn path_is_valid(grid: &OccupancyGrid, path: &[Cell], start: Cell, goal: Cell) -> bool {
+        if path.first() != Some(&start) || path.last() != Some(&goal) {
+            return false;
+        }
+        for &cell in path {
+            if !grid.is_free(cell.0, cell.1) {
+                return false;
+            }
+        }
+        for w in path.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            let manhattan = (a.0 - b.0).abs() + (a.1 - b.1).abs();
+            if manhattan != 1 {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Minimal xorshift32 PRNG so the fuzz test needs zero external crates.
+    struct Xorshift32(u32);
+    impl Xorshift32 {
+        fn next_u32(&mut self) -> u32 {
+            let mut x = self.0;
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            self.0 = x;
+            x
+        }
+        fn next_range(&mut self, n: i64) -> i64 {
+            (self.next_u32() as i64) % n
+        }
+    }
+
+    /// Reference shortest-path length via plain BFS, independent of the A*
+    /// implementation under test, used to cross-check optimality.
+    fn bfs_shortest_len(grid: &OccupancyGrid, start: Cell, goal: Cell) -> Option<usize> {
+        use std::collections::VecDeque;
+        if !grid.is_free(start.0, start.1) || !grid.is_free(goal.0, goal.1) {
+            return None;
+        }
+        if start == goal {
+            return Some(1);
+        }
+        let mut visited: HashMap<Cell, usize> = HashMap::new();
+        visited.insert(start, 1);
+        let mut queue = VecDeque::new();
+        queue.push_back(start);
+        while let Some(cur) = queue.pop_front() {
+            let d = visited[&cur];
+            if cur == goal {
+                return Some(d);
+            }
+            for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let next = (cur.0 + dx, cur.1 + dy);
+                if grid.is_free(next.0, next.1) && !visited.contains_key(&next) {
+                    visited.insert(next, d + 1);
+                    queue.push_back(next);
+                }
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn fuzz_matches_reference_bfs_on_random_mazes() {
+        let mut rng = Xorshift32(0xC0FFEE ^ 1);
+        let mut cases = 0;
+        for _ in 0..300 {
+            let width = 3 + rng.next_range(15);
+            let height = 3 + rng.next_range(15);
+            let mut data = Vec::with_capacity((width * height) as usize);
+            for _ in 0..(width * height) {
+                // ~25% obstacle density.
+                data.push(if rng.next_range(4) == 0 { 100 } else { 0 });
+            }
+            let grid = OccupancyGrid {
+                resolution: 1.0,
+                width,
+                height,
+                origin_x: 0.0,
+                origin_y: 0.0,
+                data,
+            };
+            let start = (rng.next_range(width), rng.next_range(height));
+            let goal = (rng.next_range(width), rng.next_range(height));
+
+            let reference = bfs_shortest_len(&grid, start, goal);
+            let astar_path = plan(&grid, start, goal);
+
+            match (reference, astar_path) {
+                (None, None) => {}
+                (Some(expected_len), Some(path)) => {
+                    assert_eq!(
+                        path.len(),
+                        expected_len,
+                        "length mismatch on {}x{} grid, start={:?} goal={:?}",
+                        width,
+                        height,
+                        start,
+                        goal
+                    );
+                    assert!(
+                        path_is_valid(&grid, &path, start, goal),
+                        "invalid path on {}x{} grid, start={:?} goal={:?}: {:?}",
+                        width,
+                        height,
+                        start,
+                        goal,
+                        path
+                    );
+                }
+                (expected, got) => panic!(
+                    "reachability mismatch on {}x{} grid start={:?} goal={:?}: bfs={:?} astar_some={}",
+                    width,
+                    height,
+                    start,
+                    goal,
+                    expected,
+                    got.is_some()
+                ),
+            }
+            cases += 1;
+        }
+        assert_eq!(cases, 300);
+    }
 }

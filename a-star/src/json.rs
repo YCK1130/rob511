@@ -282,3 +282,120 @@ impl Parser {
             .map_err(|e| ParseError(format!("bad number '{}': {}", text, e)))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trips_flat_object() {
+        let j = parse(r#"{"values":[3.0,1.0,2.0]}"#).unwrap();
+        assert_eq!(j.get("values").unwrap().as_array().unwrap().len(), 3);
+        assert_eq!(j.get("values").unwrap().as_array().unwrap()[0].as_f64(), Some(3.0));
+    }
+
+    #[test]
+    fn parses_nested_objects_and_arrays() {
+        let j = parse(
+            r#"{"op":"call_service","service":"/plan_path","id":"call-17",
+               "args":{"start":{"pose":{"position":{"x":-0.75,"y":2.25,"z":0.0}}}}}"#,
+        )
+        .unwrap();
+        assert_eq!(j.get("service").unwrap().as_str(), Some("/plan_path"));
+        let x = j
+            .get("args")
+            .unwrap()
+            .get("start")
+            .unwrap()
+            .get("pose")
+            .unwrap()
+            .get("position")
+            .unwrap()
+            .get("x")
+            .unwrap()
+            .as_f64();
+        assert_eq!(x, Some(-0.75));
+    }
+
+    #[test]
+    fn whitespace_and_key_order_are_insignificant() {
+        let a = parse(r#"{ "a" : 1 , "b" : 2 }"#).unwrap();
+        let b = parse(r#"{"b":2,"a":1}"#).unwrap();
+        assert_eq!(a.get("a").unwrap().as_f64(), b.get("a").unwrap().as_f64());
+        assert_eq!(a.get("b").unwrap().as_f64(), b.get("b").unwrap().as_f64());
+    }
+
+    #[test]
+    fn unknown_fields_are_preserved_but_ignorable() {
+        let j = parse(r#"{"op":"publish","topic":"/x","msg":{},"extra_field":true}"#).unwrap();
+        assert_eq!(j.get("op").unwrap().as_str(), Some("publish"));
+        assert!(j.get("extra_field").is_some());
+    }
+
+    #[test]
+    fn parses_booleans_and_null() {
+        let j = parse(r#"{"result":true,"ok":false,"values":null}"#).unwrap();
+        assert_eq!(j.get("result"), Some(&Json::Bool(true)));
+        assert_eq!(j.get("ok"), Some(&Json::Bool(false)));
+        assert_eq!(j.get("values"), Some(&Json::Null));
+    }
+
+    #[test]
+    fn parses_negative_and_fractional_and_exponent_numbers() {
+        assert_eq!(parse("-5.5").unwrap(), Json::Number(-5.5));
+        assert_eq!(parse("0").unwrap(), Json::Number(0.0));
+        assert_eq!(parse("1e3").unwrap(), Json::Number(1000.0));
+        assert_eq!(parse("-2.5e-2").unwrap(), Json::Number(-0.025));
+    }
+
+    #[test]
+    fn parses_escaped_strings() {
+        let j = parse(r#"{"msg":"line\nbreak \"quoted\" back\\slash"}"#).unwrap();
+        assert_eq!(
+            j.get("msg").unwrap().as_str(),
+            Some("line\nbreak \"quoted\" back\\slash")
+        );
+    }
+
+    #[test]
+    fn parses_unicode_escape() {
+        let j = parse(r#"{"s":"Aé"}"#).unwrap();
+        assert_eq!(j.get("s").unwrap().as_str(), Some("A\u{e9}"));
+    }
+
+    #[test]
+    fn empty_array_and_object_round_trip() {
+        assert_eq!(parse("[]").unwrap(), Json::Array(vec![]));
+        assert_eq!(parse("{}").unwrap(), Json::Object(vec![]));
+    }
+
+    #[test]
+    fn serialize_then_parse_is_identity_for_values() {
+        let original = Json::obj(vec![
+            ("heap", Json::Array(vec![Json::Number(-1.0), Json::Number(0.0), Json::Number(3.5)])),
+            ("name", Json::String("a \"quoted\" \\ value\nwith newline".into())),
+            ("flag", Json::Bool(true)),
+            ("nothing", Json::Null),
+        ]);
+        let text = original.to_string();
+        let reparsed = parse(&text).unwrap();
+        assert_eq!(original, reparsed);
+    }
+
+    #[test]
+    fn malformed_json_is_rejected_not_panicking() {
+        assert!(parse("{").is_err());
+        assert!(parse("{\"a\":}").is_err());
+        assert!(parse("[1,2,").is_err());
+        assert!(parse("not json at all").is_err());
+        assert!(parse("").is_err());
+        assert!(parse(r#"{"a":1"#).is_err());
+    }
+
+    #[test]
+    fn get_on_non_object_returns_none() {
+        assert_eq!(Json::Array(vec![]).get("x"), None);
+        assert_eq!(Json::Number(1.0).get("x"), None);
+        assert_eq!(Json::Null.get("x"), None);
+    }
+}

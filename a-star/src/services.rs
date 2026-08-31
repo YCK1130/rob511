@@ -195,3 +195,188 @@ pub fn dispatch(service: &str, args: &Json, map: Option<&OccupancyGrid>) -> Serv
         _ => err(&format!("unknown service '{}'", service)),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::json::parse;
+
+    fn is_min_heap(values: &[f64]) -> bool {
+        for i in 0..values.len() {
+            let l = 2 * i + 1;
+            let r = 2 * i + 2;
+            if l < values.len() && values[i] > values[l] {
+                return false;
+            }
+            if r < values.len() && values[i] > values[r] {
+                return false;
+            }
+        }
+        true
+    }
+
+    #[test]
+    fn heapify_happy_path() {
+        let args = parse(r#"{"values":[3.0,1.0,2.0]}"#).unwrap();
+        let r = heapify(&args);
+        assert!(r.result);
+        let heap: Vec<f64> = r
+            .values
+            .get("heap")
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_f64().unwrap())
+            .collect();
+        assert!(is_min_heap(&heap));
+    }
+
+    #[test]
+    fn heapify_missing_values_field_fails_cleanly() {
+        let args = parse(r#"{}"#).unwrap();
+        let r = heapify(&args);
+        assert!(!r.result);
+        assert!(!r.status.is_empty());
+    }
+
+    #[test]
+    fn heapify_rejects_non_numeric_entries() {
+        let args = parse(r#"{"values":[1.0,"oops",3.0]}"#).unwrap();
+        let r = heapify(&args);
+        assert!(!r.result);
+    }
+
+    #[test]
+    fn heap_sort_happy_path_with_duplicates_and_negatives() {
+        let args = parse(r#"{"numbers":[3.0,1.0,2.0,-5.5,0.0,2.0]}"#).unwrap();
+        let r = heap_sort(&args);
+        assert!(r.result);
+        let sorted: Vec<f64> = r
+            .values
+            .get("sorted")
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_f64().unwrap())
+            .collect();
+        assert_eq!(sorted, vec![-5.5, 0.0, 1.0, 2.0, 2.0, 3.0]);
+    }
+
+    #[test]
+    fn dispatch_unknown_service_fails_cleanly() {
+        let args = parse("{}").unwrap();
+        let r = dispatch("/does_not_exist", &args, None);
+        assert!(!r.result);
+    }
+
+    fn corridor_grid() -> OccupancyGrid {
+        // 5x5, resolution 1.0, origin (0,0); obstacle column at x=2 except a
+        // gap at y=2, mirroring the demo map shape used elsewhere.
+        let rows: [[i64; 5]; 5] = [
+            [0, 0, 0, 0, 0],
+            [0, 0, 100, 0, 0],
+            [0, 0, 0, 0, 0],
+            [0, 0, 100, 0, 0],
+            [0, 0, 0, 0, 0],
+        ];
+        let mut data = Vec::new();
+        for row in rows.iter() {
+            data.extend_from_slice(row);
+        }
+        OccupancyGrid {
+            resolution: 1.0,
+            width: 5,
+            height: 5,
+            origin_x: 0.0,
+            origin_y: 0.0,
+            data,
+        }
+    }
+
+    fn pose(x: f64, y: f64) -> Json {
+        Json::obj(vec![(
+            "pose",
+            Json::obj(vec![("position", Json::obj(vec![("x", Json::Number(x)), ("y", Json::Number(y))]))]),
+        )])
+    }
+
+    #[test]
+    fn plan_path_no_map_yet() {
+        let args = Json::obj(vec![("start", pose(0.5, 0.5)), ("goal", pose(0.5, 0.5)), ("tolerance", Json::Number(0.0))]);
+        let r = plan_path(&args, None);
+        assert!(!r.result);
+        assert_eq!(r.status, "no map received yet");
+    }
+
+    #[test]
+    fn plan_path_start_equals_goal_single_cell() {
+        let grid = corridor_grid();
+        let args = Json::obj(vec![("start", pose(0.5, 0.5)), ("goal", pose(0.5, 0.5)), ("tolerance", Json::Number(0.0))]);
+        let r = plan_path(&args, Some(&grid));
+        assert!(r.result);
+        assert_eq!(r.values.get("plan").unwrap().get("poses").unwrap().as_array().unwrap().len(), 1);
+        // start == goal must not trigger a /path publish per spec silence on redundant publishes... actually
+        // the spec only forbids publishing on *failure*; a degenerate success still publishes.
+        assert!(r.publish.is_some());
+    }
+
+    #[test]
+    fn plan_path_blocked_start_fails_without_publish() {
+        let grid = corridor_grid();
+        let args = Json::obj(vec![("start", pose(2.5, 1.5)), ("goal", pose(0.5, 0.5)), ("tolerance", Json::Number(0.0))]);
+        let r = plan_path(&args, Some(&grid));
+        assert!(!r.result);
+        assert!(r.publish.is_none());
+    }
+
+    #[test]
+    fn plan_path_goal_outside_map_fails() {
+        let grid = corridor_grid();
+        let args = Json::obj(vec![("start", pose(0.5, 0.5)), ("goal", pose(500.0, 500.0)), ("tolerance", Json::Number(0.0))]);
+        let r = plan_path(&args, Some(&grid));
+        assert!(!r.result);
+        assert_eq!(r.status, "goal is outside the map");
+    }
+
+    #[test]
+    fn plan_path_blocked_goal_without_tolerance_fails() {
+        let grid = corridor_grid();
+        let args = Json::obj(vec![("start", pose(0.5, 0.5)), ("goal", pose(2.5, 1.5)), ("tolerance", Json::Number(0.0))]);
+        let r = plan_path(&args, Some(&grid));
+        assert!(!r.result);
+        assert_eq!(r.status, "goal is blocked");
+    }
+
+    #[test]
+    fn plan_path_blocked_goal_with_tolerance_snaps_to_free_cell() {
+        let grid = corridor_grid();
+        let args = Json::obj(vec![("start", pose(0.5, 0.5)), ("goal", pose(2.5, 1.5)), ("tolerance", Json::Number(1.0))]);
+        let r = plan_path(&args, Some(&grid));
+        assert!(r.result);
+    }
+
+    #[test]
+    fn plan_path_success_publishes_path_matching_plan() {
+        let grid = corridor_grid();
+        let args = Json::obj(vec![("start", pose(0.5, 0.5)), ("goal", pose(3.5, 3.5)), ("tolerance", Json::Number(0.0))]);
+        let r = plan_path(&args, Some(&grid));
+        assert!(r.result);
+        let (topic, payload) = r.publish.unwrap();
+        assert_eq!(topic, "/path");
+        assert_eq!(&payload, r.values.get("plan").unwrap());
+    }
+
+    #[test]
+    fn plan_path_malformed_pose_fails_cleanly() {
+        let grid = corridor_grid();
+        let args = Json::obj(vec![
+            ("start", Json::obj(vec![("nope", Json::Null)])),
+            ("goal", pose(0.5, 0.5)),
+            ("tolerance", Json::Number(0.0)),
+        ]);
+        let r = plan_path(&args, Some(&grid));
+        assert!(!r.result);
+    }
+}

@@ -1,0 +1,211 @@
+mod common;
+
+use astar_project::json::Json;
+use common::*;
+use std::time::Duration;
+
+#[test]
+fn publish_delivers_to_subscriber() {
+    let addr = start_server();
+    let mut sub = Client::connect(addr);
+    sub.send(&subscribe("/chatter"));
+    let ack = sub.recv();
+    assert_eq!(ack.get("op").unwrap().as_str(), Some("status"));
+
+    let mut publisher = Client::connect(addr);
+    let payload = Json::obj(vec![("data", Json::String("hello".into()))]);
+    publisher.send(&publish("/chatter", payload.clone()));
+
+    let received = sub.recv();
+    assert_eq!(received.get("op").unwrap().as_str(), Some("publish"));
+    assert_eq!(received.get("topic").unwrap().as_str(), Some("/chatter"));
+    assert_eq!(received.get("msg").unwrap(), &payload);
+}
+
+#[test]
+fn unsubscribe_stops_delivery() {
+    let addr = start_server();
+    let mut sub = Client::connect(addr);
+    sub.send(&subscribe("/chatter"));
+    let _ack = sub.recv();
+
+    sub.send(&Json::obj(vec![
+        ("op", Json::String("unsubscribe".into())),
+        ("topic", Json::String("/chatter".into())),
+    ]));
+
+    // Barrier: prove the unsubscribe was processed before we publish, by
+    // round-tripping a service call on the same connection.
+    sub.send(&call_service("/heapify", "barrier", Json::obj(vec![("values", Json::Array(vec![]))])));
+    let _ = sub.recv();
+
+    let mut publisher = Client::connect(addr);
+    publisher.send(&publish("/chatter", Json::obj(vec![("data", Json::String("hello".into()))])));
+
+    assert!(
+        sub.try_recv(Duration::from_millis(300)).is_none(),
+        "should not receive publishes after unsubscribing"
+    );
+}
+
+#[test]
+fn topic_isolation_across_clients() {
+    let addr = start_server();
+    let mut sub_a = Client::connect(addr);
+    sub_a.send(&subscribe("/a"));
+    let _ = sub_a.recv();
+    let mut sub_b = Client::connect(addr);
+    sub_b.send(&subscribe("/b"));
+    let _ = sub_b.recv();
+
+    let mut publisher = Client::connect(addr);
+    publisher.send(&publish("/a", Json::obj(vec![("data", Json::Number(1.0))])));
+
+    let received = sub_a.recv();
+    assert_eq!(received.get("topic").unwrap().as_str(), Some("/a"));
+    assert!(
+        sub_b.try_recv(Duration::from_millis(300)).is_none(),
+        "subscriber to /b must not see a publish on /a"
+    );
+}
+
+#[test]
+fn multiple_subscribers_on_same_topic_all_receive() {
+    let addr = start_server();
+    let mut subs: Vec<Client> = (0..5)
+        .map(|_| {
+            let mut c = Client::connect(addr);
+            c.send(&subscribe("/fanout"));
+            let _ = c.recv();
+            c
+        })
+        .collect();
+
+    let mut publisher = Client::connect(addr);
+    publisher.send(&publish("/fanout", Json::obj(vec![("data", Json::Number(42.0))])));
+
+    for sub in subs.iter_mut() {
+        let msg = sub.recv();
+        assert_eq!(msg.get("topic").unwrap().as_str(), Some("/fanout"));
+    }
+}
+
+#[test]
+fn unknown_op_gets_an_error_status_and_connection_stays_usable() {
+    let addr = start_server();
+    let mut c = Client::connect(addr);
+    c.send(&Json::obj(vec![("op", Json::String("frobnicate".into()))]));
+    let resp = c.recv();
+    assert_eq!(resp.get("op").unwrap().as_str(), Some("status"));
+    assert_eq!(resp.get("level").unwrap().as_str(), Some("error"));
+
+    // Connection must still work after receiving an unknown op.
+    c.send(&call_service("/heapify", "still-alive", Json::obj(vec![("values", Json::Array(vec![Json::Number(1.0)]))])));
+    let resp = c.recv();
+    assert_eq!(resp.get("result"), Some(&Json::Bool(true)));
+}
+
+#[test]
+fn malformed_json_line_does_not_crash_server_or_connection() {
+    let addr = start_server();
+    let mut c = Client::connect(addr);
+    c.send_raw("{not valid json至all");
+    let resp = c.recv();
+    assert_eq!(resp.get("op").unwrap().as_str(), Some("status"));
+    assert_eq!(resp.get("level").unwrap().as_str(), Some("error"));
+
+    // The server (and this connection) must still be alive afterward.
+    c.send(&call_service("/heapify", "after-garbage", Json::obj(vec![("values", Json::Array(vec![]))])));
+    let resp = c.recv();
+    assert_eq!(resp.get("id").and_then(|v| v.as_str()), Some("after-garbage"));
+}
+
+#[test]
+fn blank_lines_are_skipped() {
+    let addr = start_server();
+    let mut c = Client::connect(addr);
+    c.send_raw("");
+    c.send_raw("   ");
+    c.send(&call_service("/heapify", "after-blanks", Json::obj(vec![("values", Json::Array(vec![]))])));
+    let resp = c.recv();
+    assert_eq!(resp.get("id").and_then(|v| v.as_str()), Some("after-blanks"));
+}
+
+#[test]
+fn service_response_id_correlates_with_request_id() {
+    let addr = start_server();
+    let mut c = Client::connect(addr);
+    for i in 0..10 {
+        let id = format!("call-{}", i);
+        c.send(&call_service("/heapify", &id, Json::obj(vec![("values", Json::Array(vec![Json::Number(i as f64)]))])));
+    }
+    for i in 0..10 {
+        let resp = c.recv();
+        assert_eq!(resp.get("id").and_then(|v| v.as_str()), Some(format!("call-{}", i).as_str()));
+    }
+}
+
+#[test]
+fn concurrent_clients_each_get_correctly_correlated_responses() {
+    use std::thread;
+    let addr = start_server();
+    let handles: Vec<_> = (0..20)
+        .map(|client_idx| {
+            thread::spawn(move || {
+                let mut c = Client::connect(addr);
+                for call_idx in 0..15 {
+                    let id = format!("c{}-{}", client_idx, call_idx);
+                    let n = (client_idx * 100 + call_idx) as f64;
+                    c.send(&call_service(
+                        "/heapify",
+                        &id,
+                        Json::obj(vec![("values", Json::Array(vec![Json::Number(n)]))]),
+                    ));
+                    let resp = c.recv();
+                    assert_eq!(resp.get("id").and_then(|v| v.as_str()), Some(id.as_str()));
+                    assert_eq!(resp.get("result"), Some(&Json::Bool(true)));
+                }
+            })
+        })
+        .collect();
+    for h in handles {
+        h.join().unwrap();
+    }
+}
+
+#[test]
+fn connection_cleanup_on_disconnect_does_not_affect_other_subscribers() {
+    let addr = start_server();
+    {
+        let mut doomed = Client::connect(addr);
+        doomed.send(&subscribe("/chatter"));
+        let _ = doomed.recv();
+        // `doomed` drops here, closing the TCP connection.
+    }
+
+    let mut survivor = Client::connect(addr);
+    survivor.send(&subscribe("/chatter"));
+    let _ = survivor.recv();
+
+    let mut publisher = Client::connect(addr);
+    publisher.send(&publish("/chatter", Json::obj(vec![("data", Json::Number(1.0))])));
+
+    let received = survivor.recv();
+    assert_eq!(received.get("topic").unwrap().as_str(), Some("/chatter"));
+}
+
+#[test]
+fn advertise_and_advertise_service_are_accepted_without_error() {
+    let addr = start_server();
+    let mut c = Client::connect(addr);
+    c.send(&advertise("/map"));
+    c.send(&Json::obj(vec![
+        ("op", Json::String("advertise_service".into())),
+        ("service", Json::String("/heapify".into())),
+        ("type", Json::String("x".into())),
+    ]));
+    // Neither should produce output; prove liveness with a real call.
+    c.send(&call_service("/heapify", "still-fine", Json::obj(vec![("values", Json::Array(vec![]))])));
+    let resp = c.recv();
+    assert_eq!(resp.get("id").and_then(|v| v.as_str()), Some("still-fine"));
+}

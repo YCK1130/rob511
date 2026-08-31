@@ -1,6 +1,6 @@
 CARGO := cargo
 
-.PHONY: build run map clean
+.PHONY: build run map clean test
 
 build:
 	$(CARGO) build --release --locked --offline
@@ -13,3 +13,7 @@ map: build
 
 clean:
 	$(CARGO) clean
+
+# Not part of the grading ABI; convenience target for local development.
+test:
+	$(CARGO) test --release --locked --offline
