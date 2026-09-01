@@ -72,7 +72,8 @@ fn handle_client(id: u64, stream: TcpStream, broker: Arc<Broker>) {
                 {
                     if topic == "/map" {
                         if let Some(grid) = OccupancyGrid::from_json(payload) {
-                            broker.set_map(grid);
+                            let session_id = msg.get("id").and_then(|v| v.as_str());
+                            broker.set_map(grid, session_id);
                         } else {
                             send_status(&writer, "error", "malformed /map message", msg.get("id"));
                         }
@@ -89,8 +90,15 @@ fn handle_client(id: u64, stream: TcpStream, broker: Arc<Broker>) {
                 // Only clone the map (and only briefly lock the broker to do
                 // so) when the service actually needs it, so heap calls and
                 // other connections' pub/sub traffic are never blocked by a
-                // slow /plan_path search.
-                let map = if service == "/plan_path" || service == "/plan_path_explore" { broker.get_map() } else { None };
+                // slow /plan_path search. A call whose `id` matches a
+                // private session (see broker::get_map) gets that session's
+                // own map, immune to any other client's concurrent publish.
+                let session_id = call_id.as_str();
+                let map = if service == "/plan_path" || service == "/plan_path_explore" {
+                    broker.get_map(session_id)
+                } else {
+                    None
+                };
                 let outcome = services::dispatch(&service, args, map.as_ref());
 
                 if let Some((topic, payload)) = &outcome.publish {

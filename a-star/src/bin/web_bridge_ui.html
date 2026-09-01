@@ -183,6 +183,10 @@
         <button id="planBtn" class="primary">Plan Path</button>
         <label><input type="checkbox" id="showExplored" checked> show explored cells (/plan_path_explore)</label>
       </div>
+      <div class="row">
+        <label><input type="checkbox" id="privateSession"> private session (immune to other clients' /map publishes)</label>
+        <code class="pill" id="sessionIdPill"></code>
+      </div>
       <div class="status" id="mapStatus"></div>
     </div>
   </div>
@@ -226,6 +230,7 @@ let mode = "obstacle";
 let lastPathCells = [];
 let lastExploredCells = [];
 let callCounter = 0;
+const sessionId = "web-" + Math.random().toString(36).slice(2, 10);
 let paintValue = 0;
 let painting = false;
 
@@ -441,6 +446,10 @@ function showStatus(elId, kind, text) {
 }
 
 // ---------- map / plan actions ----------
+function isPrivate() {
+  return document.getElementById("privateSession").checked;
+}
+
 document.getElementById("publishMapBtn").addEventListener("click", async () => {
   const data = Array.from(cells);
   const msg = {
@@ -460,9 +469,15 @@ document.getElementById("publishMapBtn").addEventListener("click", async () => {
       data: data,
     },
   };
+  if (isPrivate()) {
+    // A publish's optional top-level id opts it into a private session on
+    // this server: only a call_service reusing the same id sees this map.
+    msg.id = sessionId;
+  }
   const outcome = await sendMessage(msg);
   if (outcome.ok && (!outcome.response || outcome.response.level !== "error")) {
-    showStatus("mapStatus", "ok", "Map published (" + gw + "x" + gh + ", resolution " + resolution + ").");
+    const scope = isPrivate() ? "private session " + sessionId : "shared /map (visible to every client)";
+    showStatus("mapStatus", "ok", "Map published to " + scope + " (" + gw + "x" + gh + ", resolution " + resolution + ").");
   } else {
     const reason = outcome.error || (outcome.response && outcome.response.msg) || "unknown error";
     showStatus("mapStatus", "err", "Publish failed: " + reason);
@@ -477,10 +492,14 @@ document.getElementById("planBtn").addEventListener("click", async () => {
   const tolerance = parseFloat(document.getElementById("tolerance").value) || 0;
   const useExplore = document.getElementById("showExplored").checked;
   const service = useExplore ? "/plan_path_explore" : "/plan_path";
+  // Reusing the session id (instead of a fresh one per call) is what makes
+  // this plan_path call see the private map published above, when private
+  // session mode is on.
+  const callId = isPrivate() ? sessionId : "plan-" + (++callCounter);
   const msg = {
     op: "call_service",
     service: service,
-    id: "plan-" + (++callCounter),
+    id: callId,
     args: {
       start: poseJson(start[0], start[1]),
       goal: poseJson(goal[0], goal[1]),
@@ -556,6 +575,7 @@ document.getElementById("rawSendBtn").addEventListener("click", async () => {
 
 // ---------- boot ----------
 newGrid(gw, gh, resolution, originX, originY);
+document.getElementById("sessionIdPill").textContent = sessionId;
 sendMessage({ op: "call_service", service: "/heapify", id: "conn-check", args: { values: [] } });
 </script>
 </body>
