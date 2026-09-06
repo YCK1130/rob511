@@ -182,3 +182,111 @@ fn multiple_concurrent_callers_get_correctly_correlated_forwarded_responses() {
     }
     provider_handle.join().unwrap();
 }
+
+#[test]
+fn service_response_from_the_wrong_connection_is_ignored() {
+    // ROSBRIDGE_PROTOCOL.md: "A service_response is valid only for an
+    // outstanding provider-side call on that connection." A forwarded
+    // call's correlation id is just a small sequential integer, so a
+    // different, unrelated connection sending a service_response with a
+    // guessed/matching id must NOT be able to resolve someone else's call.
+    let addr = start_server();
+
+    let mut real_provider = Client::connect(addr);
+    real_provider.send(&advertise_service("/guarded"));
+    let _ack = real_provider.recv();
+
+    let mut caller = Client::connect(addr);
+    caller.send(&call_service("/guarded", "caller-id", Json::obj(vec![("data", Json::Number(1.0))])));
+
+    // The real provider receives the forwarded call and learns its
+    // correlation id, but an unrelated bystander connection guesses the
+    // same id and tries to answer first.
+    let forwarded = real_provider.recv();
+    let correlation_id = forwarded.get("id").unwrap().clone();
+
+    let mut impostor = Client::connect(addr);
+    impostor.send(&Json::obj(vec![
+        ("op", Json::String("service_response".into())),
+        ("service", Json::String("/guarded".into())),
+        ("id", correlation_id.clone()),
+        ("values", Json::obj(vec![("spoofed", Json::Bool(true))])),
+        ("result", Json::Bool(true)),
+        ("status", Json::String(String::new())),
+    ]));
+
+    // Give the impostor's message time to be processed and (incorrectly,
+    // if the bug were present) delivered before the real provider replies.
+    thread::sleep(Duration::from_millis(150));
+
+    // The real provider now answers legitimately.
+    real_provider.send(&Json::obj(vec![
+        ("op", Json::String("service_response".into())),
+        ("service", Json::String("/guarded".into())),
+        ("id", correlation_id),
+        ("values", Json::obj(vec![("spoofed", Json::Bool(false))])),
+        ("result", Json::Bool(true)),
+        ("status", Json::String(String::new())),
+    ]));
+
+    let resp = caller.recv();
+    assert_eq!(resp.get("id").unwrap().as_str(), Some("caller-id"));
+    assert_eq!(
+        resp.get("values").unwrap().get("spoofed"),
+        Some(&Json::Bool(false)),
+        "an unrelated connection must never be able to resolve someone else's forwarded call"
+    );
+}
+
+#[test]
+fn unresponsive_provider_fails_promptly_and_boundedly() {
+    let addr = start_server();
+    let mut provider = Client::connect(addr);
+    provider.send(&advertise_service("/never_replies"));
+    let _ack = provider.recv();
+    // provider deliberately never reads or replies to the forwarded call;
+    // the connection stays open (a disconnected provider is a different,
+    // already-covered case).
+
+    let mut caller = Client::connect(addr);
+    let started = std::time::Instant::now();
+    caller.send(&call_service("/never_replies", "c1", Json::Object(vec![])));
+    let resp = caller.recv();
+    let elapsed = started.elapsed();
+
+    assert_eq!(resp.get("result"), Some(&Json::Bool(false)));
+    assert_eq!(resp.get("id").unwrap().as_str(), Some("c1"));
+    assert!(
+        elapsed < Duration::from_secs(2),
+        "an unresponsive provider must fail promptly and boundedly, took {:?}",
+        elapsed
+    );
+}
+
+#[test]
+fn calling_the_service_you_yourself_advertise_times_out_instead_of_hanging() {
+    // A degenerate but real edge case: a connection advertises a service
+    // and then calls it on that SAME connection. Since one connection
+    // processes its own lines strictly in sequence, it can't read the
+    // forwarded call while blocked waiting for its own reply -- this must
+    // resolve as a bounded failure, not an indefinite hang.
+    let addr = start_server();
+    let mut c = Client::connect(addr);
+    c.send(&advertise_service("/self_referential"));
+    let _ack = c.recv();
+
+    let started = std::time::Instant::now();
+    c.send(&call_service("/self_referential", "c1", Json::Object(vec![])));
+    // Since this connection is its own provider, the server writes it the
+    // forwarded call_service (asking it to perform the service) before
+    // blocking for a reply -- that arrives on this same socket first.
+    let forwarded_to_self = c.recv();
+    assert_eq!(forwarded_to_self.get("op").unwrap().as_str(), Some("call_service"));
+    // The actual timeout failure follows once the bounded wait expires.
+    let resp = c.recv();
+    let elapsed = started.elapsed();
+
+    assert_eq!(resp.get("op").unwrap().as_str(), Some("service_response"));
+    assert_eq!(resp.get("result"), Some(&Json::Bool(false)));
+    assert!(elapsed < Duration::from_secs(2), "took {:?}", elapsed);
+}

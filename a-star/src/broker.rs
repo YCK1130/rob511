@@ -22,9 +22,12 @@ struct BrokerState {
     service_providers: HashMap<String, (ClientId, Arc<Mutex<TcpStream>>)>,
     /// Calls forwarded to a provider, keyed by a broker-generated
     /// correlation id (not the original caller's own `id`, which could
-    /// collide with another caller's), waiting to be woken up by that
-    /// provider's `service_response`.
-    pending_calls: HashMap<u64, Sender<Json>>,
+    /// collide with another caller's). Records which connection the call
+    /// was actually forwarded to, so only *that* connection's
+    /// `service_response` can resolve it -- a service_response is only
+    /// valid for an outstanding provider-side call on that connection, not
+    /// whichever connection happens to send a message with a matching id.
+    pending_calls: HashMap<u64, (ClientId, Sender<Json>)>,
     next_call_id: u64,
 }
 
@@ -88,34 +91,41 @@ impl Broker {
         }
     }
 
-    pub fn find_provider(&self, service: &str) -> Option<Arc<Mutex<TcpStream>>> {
+    /// Returns the current provider's connection id and writer, so a
+    /// forwarded call can be tied to *that* connection specifically (see
+    /// `begin_pending_call`).
+    pub fn find_provider(&self, service: &str) -> Option<(ClientId, Arc<Mutex<TcpStream>>)> {
         let st = self.state.lock().unwrap();
-        st.service_providers.get(service).map(|(_, w)| w.clone())
+        st.service_providers.get(service).map(|(pid, w)| (*pid, w.clone()))
     }
 
-    /// Registers a channel to be woken up when the forwarded call's
-    /// service_response arrives, and returns the correlation id to send as
-    /// that forwarded call's own `id` -- so the provider's reply can be
-    /// matched back regardless of what `id` the original caller chose (two
-    /// different callers could easily pick the same one).
-    pub fn begin_pending_call(&self, tx: Sender<Json>) -> u64 {
+    /// Registers a channel to be woken up when `provider_id`'s
+    /// service_response for this forwarded call arrives, and returns the
+    /// correlation id to send as that forwarded call's own `id` -- so the
+    /// provider's reply can be matched back regardless of what `id` the
+    /// original caller chose (two different callers could easily pick the
+    /// same one).
+    pub fn begin_pending_call(&self, provider_id: ClientId, tx: Sender<Json>) -> u64 {
         let mut st = self.state.lock().unwrap();
         let call_id = st.next_call_id;
         st.next_call_id += 1;
-        st.pending_calls.insert(call_id, tx);
+        st.pending_calls.insert(call_id, (provider_id, tx));
         call_id
     }
 
     /// Delivers a service_response's payload to whichever call is waiting
-    /// on `correlation_id`. A response for an unmatched or already-expired
-    /// id (e.g. arrived after the caller's wait timed out) is silently
-    /// dropped.
-    pub fn deliver_service_response(&self, correlation_id: u64, msg: Json) {
-        let tx = {
-            let mut st = self.state.lock().unwrap();
-            st.pending_calls.remove(&correlation_id)
-        };
-        if let Some(tx) = tx {
+    /// on `correlation_id` -- but only if `from_client` is the connection
+    /// that call was actually forwarded to. A response from any other
+    /// connection, or for an unmatched or already-expired id (e.g. arrived
+    /// after the caller's wait timed out), is silently dropped rather than
+    /// delivered.
+    pub fn deliver_service_response(&self, correlation_id: u64, from_client: ClientId, msg: Json) {
+        let mut st = self.state.lock().unwrap();
+        let matches_provider = st.pending_calls.get(&correlation_id).map(|(pid, _)| *pid == from_client).unwrap_or(false);
+        if !matches_provider {
+            return;
+        }
+        if let Some((_, tx)) = st.pending_calls.remove(&correlation_id) {
             let _ = tx.send(msg);
         }
     }
