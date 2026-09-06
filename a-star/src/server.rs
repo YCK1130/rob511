@@ -5,8 +5,22 @@ use crate::services;
 use std::io::{BufRead, BufReader};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Duration;
+
+/// The four services this server always handles itself, in-process. Every
+/// other service name is routed through the generic advertise/forward
+/// mechanism instead, and can never be shadowed by a client advertising the
+/// same name.
+const BUILTIN_SERVICES: [&str; 4] = ["/heapify", "/heap_sort", "/plan_path", "/plan_path_explore"];
+
+/// How long a call_service forwarded to an external provider will wait for
+/// that provider's service_response before giving up. Bounded per the
+/// protocol's requirement that timeouts be finite, generous enough that a
+/// well-behaved provider always has time to reply.
+const FORWARDED_CALL_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Runs the accept loop on an already-bound listener, dispatching each
 /// connection to its own thread. Blocks forever (or until the listener
@@ -52,8 +66,28 @@ fn handle_client(id: u64, stream: TcpStream, broker: Arc<Broker>) {
 
         let op = msg.get("op").and_then(|v| v.as_str()).unwrap_or("");
         match op {
-            "advertise" | "advertise_service" | "unadvertise" | "unadvertise_service" => {
-                // Accepted implicitly: built-in services/topics are always available.
+            "advertise" | "unadvertise" => {
+                // Topics need no registration on this server: publish works
+                // regardless of whether a matching advertise was ever sent.
+            }
+            "advertise_service" => {
+                if let Some(service) = msg.get("service").and_then(|v| v.as_str()) {
+                    broker.advertise_service(service, id, writer.clone());
+                    send_status(&writer, "info", &format!("advertising service {}", service), msg.get("id"));
+                }
+            }
+            "unadvertise_service" => {
+                if let Some(service) = msg.get("service").and_then(|v| v.as_str()) {
+                    broker.unadvertise_service(service, id);
+                }
+            }
+            "service_response" => {
+                // A reply to a call_service WE forwarded on a provider's
+                // behalf: its `id` is the correlation id we minted for that
+                // forward, not the original caller's own id.
+                if let Some(correlation_id) = msg.get("id").and_then(|v| v.as_str()).and_then(|s| s.parse::<u64>().ok()) {
+                    broker.deliver_service_response(correlation_id, msg.clone());
+                }
             }
             "subscribe" => {
                 if let Some(topic) = msg.get("topic").and_then(|v| v.as_str()) {
@@ -83,29 +117,86 @@ fn handle_client(id: u64, stream: TcpStream, broker: Arc<Broker>) {
             "call_service" => {
                 let service = msg.get("service").and_then(|v| v.as_str()).unwrap_or("").to_string();
                 let call_id = msg.get("id").cloned().unwrap_or(Json::Null);
-                let empty_args = Json::Object(vec![]);
-                let args = msg.get("args").unwrap_or(&empty_args);
+                let args = msg.get("args").cloned().unwrap_or(Json::Object(vec![]));
 
-                // Only clone the map (and only briefly lock the broker to do
-                // so) when the service actually needs it, so heap calls and
-                // other connections' pub/sub traffic are never blocked by a
-                // slow /plan_path search.
-                let map = if service == "/plan_path" || service == "/plan_path_explore" { broker.get_map() } else { None };
-                let outcome = services::dispatch(&service, args, map.as_ref());
+                if BUILTIN_SERVICES.contains(&service.as_str()) {
+                    // Only clone the map (and only briefly lock the broker to
+                    // do so) when the service actually needs it, so heap
+                    // calls and other connections' pub/sub traffic are never
+                    // blocked by a slow /plan_path search.
+                    let map = if service == "/plan_path" || service == "/plan_path_explore" { broker.get_map() } else { None };
+                    let outcome = services::dispatch(&service, &args, map.as_ref());
 
-                if let Some((topic, payload)) = &outcome.publish {
-                    broker.publish(topic, payload);
+                    if let Some((topic, payload)) = &outcome.publish {
+                        broker.publish(topic, payload);
+                    }
+
+                    let response = Json::obj(vec![
+                        ("op", Json::String("service_response".into())),
+                        ("service", Json::String(service)),
+                        ("id", call_id),
+                        ("values", outcome.values),
+                        ("result", Json::Bool(outcome.result)),
+                        ("status", Json::String(outcome.status)),
+                    ]);
+                    send_line(&writer, &response.to_string());
+                } else if let Some(provider_writer) = broker.find_provider(&service) {
+                    // Route to whichever connection advertised this service:
+                    // forward the call under a broker-minted correlation id,
+                    // then block (bounded) until that provider's
+                    // service_response wakes this thread back up.
+                    let (tx, rx) = mpsc::channel::<Json>();
+                    let correlation_id = broker.begin_pending_call(tx);
+                    let forwarded = Json::obj(vec![
+                        ("op", Json::String("call_service".into())),
+                        ("service", Json::String(service.clone())),
+                        ("id", Json::String(correlation_id.to_string())),
+                        ("args", args),
+                    ]);
+                    send_line(&provider_writer, &forwarded.to_string());
+
+                    let response = match rx.recv_timeout(FORWARDED_CALL_TIMEOUT) {
+                        Ok(provider_msg) => {
+                            let values = provider_msg.get("values").cloned().unwrap_or(Json::Object(vec![]));
+                            let result = provider_msg.get("result").cloned().unwrap_or(Json::Bool(false));
+                            let status = provider_msg
+                                .get("status")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string();
+                            Json::obj(vec![
+                                ("op", Json::String("service_response".into())),
+                                ("service", Json::String(service)),
+                                ("id", call_id),
+                                ("values", values),
+                                ("result", result),
+                                ("status", Json::String(status)),
+                            ])
+                        }
+                        Err(_) => {
+                            broker.cancel_pending_call(correlation_id);
+                            Json::obj(vec![
+                                ("op", Json::String("service_response".into())),
+                                ("service", Json::String(service)),
+                                ("id", call_id),
+                                ("values", Json::Object(vec![])),
+                                ("result", Json::Bool(false)),
+                                ("status", Json::String("service call timed out".into())),
+                            ])
+                        }
+                    };
+                    send_line(&writer, &response.to_string());
+                } else {
+                    let response = Json::obj(vec![
+                        ("op", Json::String("service_response".into())),
+                        ("service", Json::String(service.clone())),
+                        ("id", call_id),
+                        ("values", Json::Object(vec![])),
+                        ("result", Json::Bool(false)),
+                        ("status", Json::String(format!("unknown service '{}'", service))),
+                    ]);
+                    send_line(&writer, &response.to_string());
                 }
-
-                let response = Json::obj(vec![
-                    ("op", Json::String("service_response".into())),
-                    ("service", Json::String(service)),
-                    ("id", call_id),
-                    ("values", outcome.values),
-                    ("result", Json::Bool(outcome.result)),
-                    ("status", Json::String(outcome.status)),
-                ]);
-                send_line(&writer, &response.to_string());
             }
             other => {
                 send_status(&writer, "error", &format!("unknown op '{}'", other), msg.get("id"));

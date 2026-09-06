@@ -198,14 +198,20 @@ fn connection_cleanup_on_disconnect_does_not_affect_other_subscribers() {
 fn advertise_and_advertise_service_are_accepted_without_error() {
     let addr = start_server();
     let mut c = Client::connect(addr);
-    c.send(&advertise("/map"));
+    c.send(&advertise("/map")); // topic advertise: no ack expected
     c.send(&Json::obj(vec![
         ("op", Json::String("advertise_service".into())),
         ("service", Json::String("/heapify".into())),
         ("type", Json::String("x".into())),
     ]));
-    // Neither should produce output; prove liveness with a real call.
+    let ack = c.recv();
+    assert_eq!(ack.get("op").unwrap().as_str(), Some("status"));
+    assert_eq!(ack.get("level").unwrap().as_str(), Some("info"));
+
+    // Prove liveness with a real call, and that advertising a built-in
+    // service name never shadows its actual built-in behavior.
     c.send(&call_service("/heapify", "still-fine", Json::obj(vec![("values", Json::Array(vec![]))])));
     let resp = c.recv();
     assert_eq!(resp.get("id").and_then(|v| v.as_str()), Some("still-fine"));
+    assert_eq!(resp.get("result"), Some(&Json::Bool(true)));
 }
