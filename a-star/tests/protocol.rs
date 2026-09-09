@@ -13,6 +13,7 @@ fn publish_delivers_to_subscriber() {
     assert_eq!(ack.get("op").unwrap().as_str(), Some("status"));
 
     let mut publisher = Client::connect(addr);
+    publisher.send(&advertise("/chatter"));
     let payload = Json::obj(vec![("data", Json::String("hello".into()))]);
     publisher.send(&publish("/chatter", payload.clone()));
 
@@ -40,6 +41,7 @@ fn unsubscribe_stops_delivery() {
     let _ = sub.recv();
 
     let mut publisher = Client::connect(addr);
+    publisher.send(&advertise("/chatter"));
     publisher.send(&publish("/chatter", Json::obj(vec![("data", Json::String("hello".into()))])));
 
     assert!(
@@ -59,6 +61,7 @@ fn topic_isolation_across_clients() {
     let _ = sub_b.recv();
 
     let mut publisher = Client::connect(addr);
+    publisher.send(&advertise("/a"));
     publisher.send(&publish("/a", Json::obj(vec![("data", Json::Number(1.0))])));
 
     let received = sub_a.recv();
@@ -82,6 +85,7 @@ fn multiple_subscribers_on_same_topic_all_receive() {
         .collect();
 
     let mut publisher = Client::connect(addr);
+    publisher.send(&advertise("/fanout"));
     publisher.send(&publish("/fanout", Json::obj(vec![("data", Json::Number(42.0))])));
 
     for sub in subs.iter_mut() {
@@ -188,6 +192,7 @@ fn connection_cleanup_on_disconnect_does_not_affect_other_subscribers() {
     let _ = survivor.recv();
 
     let mut publisher = Client::connect(addr);
+    publisher.send(&advertise("/chatter"));
     publisher.send(&publish("/chatter", Json::obj(vec![("data", Json::Number(1.0))])));
 
     let received = survivor.recv();
@@ -214,4 +219,46 @@ fn advertise_and_advertise_service_are_accepted_without_error() {
     let resp = c.recv();
     assert_eq!(resp.get("id").and_then(|v| v.as_str()), Some("still-fine"));
     assert_eq!(resp.get("result"), Some(&Json::Bool(true)));
+}
+
+#[test]
+fn publish_without_advertising_is_not_delivered() {
+    let addr = start_server();
+    let mut sub = Client::connect(addr);
+    sub.send(&subscribe("/chatter"));
+    let _ = sub.recv();
+
+    let mut publisher = Client::connect(addr);
+    // No advertise sent: the server must refuse to deliver this publish.
+    publisher.send(&publish("/chatter", Json::obj(vec![("data", Json::Number(1.0))])));
+
+    assert!(
+        sub.try_recv(Duration::from_millis(300)).is_none(),
+        "should not receive a publish from a connection that never advertised the topic"
+    );
+}
+
+#[test]
+fn unadvertise_revokes_publish_rights_on_that_connection() {
+    // The exact scenario that catches an implementation which lets any
+    // connection publish regardless of advertise state: A advertises,
+    // B subscribes and confirms it, A unadvertises, then A immediately
+    // tries to publish again on the same connection -- B must see nothing.
+    let addr = start_server();
+
+    let mut a = Client::connect(addr);
+    a.send(&advertise("/chatter"));
+
+    let mut b = Client::connect(addr);
+    b.send(&subscribe("/chatter"));
+    let ack = b.recv();
+    assert_eq!(ack.get("op").unwrap().as_str(), Some("status"));
+
+    a.send(&unadvertise("/chatter"));
+    a.send(&publish("/chatter", Json::obj(vec![("data", Json::Number(1.0))])));
+
+    assert!(
+        b.try_recv(Duration::from_millis(300)).is_none(),
+        "should not receive a publish sent after the publisher unadvertised the topic"
+    );
 }

@@ -1,6 +1,6 @@
 use crate::grid::OccupancyGrid;
 use crate::json::Json;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::net::TcpStream;
 use std::sync::mpsc::Sender;
@@ -15,6 +15,10 @@ struct Subscriber {
 
 struct BrokerState {
     subscribers: HashMap<String, Vec<Subscriber>>,
+    /// Which connections have currently advertised which topics. A
+    /// connection may only publish on a topic it has advertised, and loses
+    /// that right the moment it unadvertises (or disconnects).
+    advertised_topics: HashSet<(ClientId, String)>,
     map: Option<OccupancyGrid>,
     /// Which connection currently provides each dynamically-advertised
     /// service (distinct from the four built-in services, which are always
@@ -40,6 +44,7 @@ impl Broker {
         Broker {
             state: Mutex::new(BrokerState {
                 subscribers: HashMap::new(),
+                advertised_topics: HashSet::new(),
                 map: None,
                 service_providers: HashMap::new(),
                 pending_calls: HashMap::new(),
@@ -72,6 +77,30 @@ impl Broker {
         // them cleanly reports "unknown service" instead of forwarding
         // into a now-dead socket.
         st.service_providers.retain(|_, (pid, _)| *pid != id);
+        // Drop any topics this connection advertised, so a stale publish
+        // racing the disconnect can't still be attributed to it.
+        st.advertised_topics.retain(|(pid, _)| *pid != id);
+    }
+
+    /// Registers this connection as a publisher of `topic`. Only a
+    /// connection that currently has a topic advertised may publish on it.
+    pub fn advertise_topic(&self, topic: &str, id: ClientId) {
+        let mut st = self.state.lock().unwrap();
+        st.advertised_topics.insert((id, topic.to_string()));
+    }
+
+    /// Revokes this connection's advertisement of `topic`; it must
+    /// re-advertise before it can publish on it again.
+    pub fn unadvertise_topic(&self, topic: &str, id: ClientId) {
+        let mut st = self.state.lock().unwrap();
+        st.advertised_topics.remove(&(id, topic.to_string()));
+    }
+
+    /// Whether `id` has currently advertised `topic`, i.e. whether it's
+    /// allowed to publish on it right now.
+    pub fn is_advertised(&self, topic: &str, id: ClientId) -> bool {
+        let st = self.state.lock().unwrap();
+        st.advertised_topics.contains(&(id, topic.to_string()))
     }
 
     /// Registers this connection as the current provider of `service`. A

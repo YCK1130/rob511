@@ -93,6 +93,23 @@ fn handle_api_call(body: &str) -> String {
     };
     let _ = conn.set_read_timeout(Some(Duration::from_secs(10)));
 
+    // Each browser request gets its own fresh connection to the real
+    // server, so a topic advertised on one request is invisible to the
+    // next -- the server now requires a publisher to have advertised on
+    // *this* connection, so publish it here first.
+    if op == "publish" {
+        if let Some(topic) = msg.get("topic").and_then(|v| v.as_str()) {
+            let advertise = Json::obj(vec![
+                ("op", Json::String("advertise".into())),
+                ("topic", Json::String(topic.to_string())),
+                ("type", Json::String("x".into())),
+            ]);
+            if writeln!(conn, "{}", advertise).is_err() {
+                return err_json("failed to send to rosbridge_server");
+            }
+        }
+    }
+
     if writeln!(conn, "{}", msg).is_err() {
         return err_json("failed to send to rosbridge_server");
     }

@@ -68,9 +68,15 @@ fn handle_client(id: u64, stream: TcpStream, broker: Arc<Broker>) {
 
         let op = msg.get("op").and_then(|v| v.as_str()).unwrap_or("");
         match op {
-            "advertise" | "unadvertise" => {
-                // Topics need no registration on this server: publish works
-                // regardless of whether a matching advertise was ever sent.
+            "advertise" => {
+                if let Some(topic) = msg.get("topic").and_then(|v| v.as_str()) {
+                    broker.advertise_topic(topic, id);
+                }
+            }
+            "unadvertise" => {
+                if let Some(topic) = msg.get("topic").and_then(|v| v.as_str()) {
+                    broker.unadvertise_topic(topic, id);
+                }
             }
             "advertise_service" => {
                 if let Some(service) = msg.get("service").and_then(|v| v.as_str()) {
@@ -107,14 +113,23 @@ fn handle_client(id: u64, stream: TcpStream, broker: Arc<Broker>) {
                 if let (Some(topic), Some(payload)) =
                     (msg.get("topic").and_then(|v| v.as_str()), msg.get("msg"))
                 {
-                    if topic == "/map" {
-                        if let Some(grid) = OccupancyGrid::from_json(payload) {
-                            broker.set_map(grid);
-                        } else {
-                            send_status(&writer, "error", "malformed /map message", msg.get("id"));
+                    if !broker.is_advertised(topic, id) {
+                        send_status(
+                            &writer,
+                            "error",
+                            &format!("cannot publish to '{}': this connection has not advertised it", topic),
+                            msg.get("id"),
+                        );
+                    } else {
+                        if topic == "/map" {
+                            if let Some(grid) = OccupancyGrid::from_json(payload) {
+                                broker.set_map(grid);
+                            } else {
+                                send_status(&writer, "error", "malformed /map message", msg.get("id"));
+                            }
                         }
+                        broker.publish(topic, payload);
                     }
-                    broker.publish(topic, payload);
                 }
             }
             "call_service" => {

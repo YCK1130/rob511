@@ -204,6 +204,7 @@ fn many_subscribers_survive_bursty_publishing() {
         .collect();
 
     let mut publisher = Client::connect(addr);
+    publisher.send(&advertise("/burst"));
     const MESSAGES: usize = 100;
     for i in 0..MESSAGES {
         publisher.send(&publish("/burst", Json::obj(vec![("data", Json::Number(i as f64))])));

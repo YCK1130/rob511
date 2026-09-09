@@ -81,6 +81,13 @@ pub fn advertise(topic: &str) -> Json {
     ])
 }
 
+pub fn unadvertise(topic: &str) -> Json {
+    Json::obj(vec![
+        ("op", Json::String("unadvertise".into())),
+        ("topic", Json::String(topic.into())),
+    ])
+}
+
 pub fn publish(topic: &str, msg: Json) -> Json {
     Json::obj(vec![
         ("op", Json::String("publish".into())),
