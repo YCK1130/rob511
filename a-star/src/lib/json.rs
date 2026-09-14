@@ -12,7 +12,12 @@ pub enum Json {
 
 impl Json {
     pub fn obj(fields: Vec<(&str, Json)>) -> Json {
-        Json::Object(fields.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+        Json::Object(
+            fields
+                .into_iter()
+                .map(|(k, v)| (k.to_string(), v))
+                .collect(),
+        )
     }
 
     pub fn get(&self, key: &str) -> Option<&Json> {
@@ -155,7 +160,10 @@ impl Parser {
     fn expect(&mut self, expected: char) -> Result<(), ParseError> {
         match self.bump() {
             Some(c) if c == expected => Ok(()),
-            other => Err(ParseError(format!("expected '{}', found {:?}", expected, other))),
+            other => Err(ParseError(format!(
+                "expected '{}', found {:?}",
+                expected, other
+            ))),
         }
     }
 
@@ -199,7 +207,12 @@ impl Parser {
             match self.bump() {
                 Some(',') => continue,
                 Some('}') => break,
-                other => return Err(ParseError(format!("expected ',' or '}}', found {:?}", other))),
+                other => {
+                    return Err(ParseError(format!(
+                        "expected ',' or '}}', found {:?}",
+                        other
+                    )))
+                }
             }
         }
         Ok(Json::Object(fields))
@@ -220,7 +233,12 @@ impl Parser {
             match self.bump() {
                 Some(',') => continue,
                 Some(']') => break,
-                other => return Err(ParseError(format!("expected ',' or ']', found {:?}", other))),
+                other => {
+                    return Err(ParseError(format!(
+                        "expected ',' or ']', found {:?}",
+                        other
+                    )))
+                }
             }
         }
         Ok(Json::Array(items))
@@ -244,9 +262,12 @@ impl Parser {
                     Some('u') => {
                         let mut code = 0u32;
                         for _ in 0..4 {
-                            let c = self.bump().ok_or_else(|| ParseError("bad unicode escape".into()))?;
+                            let c = self
+                                .bump()
+                                .ok_or_else(|| ParseError("bad unicode escape".into()))?;
                             code = code * 16
-                                + c.to_digit(16).ok_or_else(|| ParseError("bad unicode escape".into()))?;
+                                + c.to_digit(16)
+                                    .ok_or_else(|| ParseError("bad unicode escape".into()))?;
                         }
                         s.push(char::from_u32(code).unwrap_or('\u{fffd}'));
                     }
@@ -297,7 +318,10 @@ mod tests {
     fn round_trips_flat_object() {
         let j = parse(r#"{"values":[3.0,1.0,2.0]}"#).unwrap();
         assert_eq!(j.get("values").unwrap().as_array().unwrap().len(), 3);
-        assert_eq!(j.get("values").unwrap().as_array().unwrap()[0].as_f64(), Some(3.0));
+        assert_eq!(
+            j.get("values").unwrap().as_array().unwrap()[0].as_f64(),
+            Some(3.0)
+        );
     }
 
     #[test]
@@ -378,8 +402,18 @@ mod tests {
     #[test]
     fn serialize_then_parse_is_identity_for_values() {
         let original = Json::obj(vec![
-            ("heap", Json::Array(vec![Json::Number(-1.0), Json::Number(0.0), Json::Number(3.5)])),
-            ("name", Json::String("a \"quoted\" \\ value\nwith newline".into())),
+            (
+                "heap",
+                Json::Array(vec![
+                    Json::Number(-1.0),
+                    Json::Number(0.0),
+                    Json::Number(3.5),
+                ]),
+            ),
+            (
+                "name",
+                Json::String("a \"quoted\" \\ value\nwith newline".into()),
+            ),
             ("flag", Json::Bool(true)),
             ("nothing", Json::Null),
         ]);

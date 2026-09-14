@@ -28,7 +28,10 @@ fn demo_map() -> Json {
     }
 
     Json::obj(vec![
-        ("header", Json::obj(vec![("frame_id", Json::String("map".into()))])),
+        (
+            "header",
+            Json::obj(vec![("frame_id", Json::String("map".into()))]),
+        ),
         (
             "info",
             Json::obj(vec![
@@ -64,8 +67,8 @@ fn demo_map() -> Json {
 }
 
 fn main() {
-    let mut stream = TcpStream::connect(ADDR)
-        .unwrap_or_else(|e| panic!("failed to connect to {}: {}", ADDR, e));
+    let mut stream =
+        TcpStream::connect(ADDR).unwrap_or_else(|e| panic!("failed to connect to {}: {}", ADDR, e));
 
     let advertise = Json::obj(vec![
         ("op", Json::String("advertise".into())),

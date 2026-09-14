@@ -67,13 +67,31 @@ fn handle_conn(mut stream: TcpStream) {
     }
 
     match (method.as_str(), path.as_str()) {
-        ("GET", "/") | ("GET", "") => respond(&mut stream, 200, "OK", "text/html; charset=utf-8", PAGE.as_bytes()),
+        ("GET", "/") | ("GET", "") => respond(
+            &mut stream,
+            200,
+            "OK",
+            "text/html; charset=utf-8",
+            PAGE.as_bytes(),
+        ),
         ("POST", "/api/call") => {
             let body_str = String::from_utf8_lossy(&body).into_owned();
             let response_json = handle_api_call(&body_str);
-            respond(&mut stream, 200, "OK", "application/json", response_json.as_bytes());
+            respond(
+                &mut stream,
+                200,
+                "OK",
+                "application/json",
+                response_json.as_bytes(),
+            );
         }
-        _ => respond(&mut stream, 404, "Not Found", "text/plain; charset=utf-8", b"not found"),
+        _ => respond(
+            &mut stream,
+            404,
+            "Not Found",
+            "text/plain; charset=utf-8",
+            b"not found",
+        ),
     }
 }
 
@@ -89,7 +107,12 @@ fn handle_api_call(body: &str) -> String {
 
     let mut conn = match TcpStream::connect(SERVER_ADDR) {
         Ok(c) => c,
-        Err(e) => return err_json(&format!("could not reach rosbridge_server at {}: {} (is `make run` active?)", SERVER_ADDR, e)),
+        Err(e) => {
+            return err_json(&format!(
+                "could not reach rosbridge_server at {}: {} (is `make run` active?)",
+                SERVER_ADDR, e
+            ))
+        }
     };
     let _ = conn.set_read_timeout(Some(Duration::from_secs(10)));
 
@@ -120,7 +143,9 @@ fn handle_api_call(body: &str) -> String {
         return match line_reader.read_line(&mut line) {
             Ok(0) | Err(_) => err_json("no response from rosbridge_server"),
             Ok(_) => match json::parse(line.trim_end()) {
-                Ok(response) => Json::obj(vec![("ok", Json::Bool(true)), ("response", response)]).to_string(),
+                Ok(response) => {
+                    Json::obj(vec![("ok", Json::Bool(true)), ("response", response)]).to_string()
+                }
                 Err(e) => err_json(&format!("bad response JSON from rosbridge_server: {}", e)),
             },
         };
@@ -134,21 +159,33 @@ fn handle_api_call(body: &str) -> String {
     let mut line_reader = BufReader::new(conn);
     match line_reader.read_line(&mut line) {
         Ok(n) if n > 0 => match json::parse(line.trim_end()) {
-            Ok(response) => Json::obj(vec![("ok", Json::Bool(true)), ("response", response)]).to_string(),
-            Err(_) => Json::obj(vec![("ok", Json::Bool(true)), ("response", Json::Null)]).to_string(),
+            Ok(response) => {
+                Json::obj(vec![("ok", Json::Bool(true)), ("response", response)]).to_string()
+            }
+            Err(_) => {
+                Json::obj(vec![("ok", Json::Bool(true)), ("response", Json::Null)]).to_string()
+            }
         },
         _ => Json::obj(vec![("ok", Json::Bool(true)), ("response", Json::Null)]).to_string(),
     }
 }
 
 fn err_json(message: &str) -> String {
-    Json::obj(vec![("ok", Json::Bool(false)), ("error", Json::String(message.to_string())), ("response", Json::Null)]).to_string()
+    Json::obj(vec![
+        ("ok", Json::Bool(false)),
+        ("error", Json::String(message.to_string())),
+        ("response", Json::Null),
+    ])
+    .to_string()
 }
 
 fn respond(stream: &mut TcpStream, status: u16, reason: &str, content_type: &str, body: &[u8]) {
     let header = format!(
         "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-        status, reason, content_type, body.len()
+        status,
+        reason,
+        content_type,
+        body.len()
     );
     let _ = stream.write_all(header.as_bytes());
     let _ = stream.write_all(body);

@@ -1,12 +1,18 @@
 CARGO := cargo
 
-.PHONY: build run map clean test web
+.PHONY: build run astar heap map clean test web
 
 build:
 	$(CARGO) build --release --locked --offline
 
 run: build
 	exec ./target/release/rosbridge_server
+
+astar: build
+	exec ./target/release/astar_node
+
+heap: build
+	exec ./target/release/heap_node
 
 map: build
 	./target/release/publish_map

@@ -13,7 +13,11 @@ fn nums(values: &[f64]) -> Vec<Json> {
 }
 
 fn as_f64_vec(j: &Json) -> Vec<f64> {
-    j.as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect()
+    j.as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_f64().unwrap())
+        .collect()
 }
 
 fn is_min_heap(a: &[f64]) -> bool {
@@ -40,7 +44,11 @@ fn multiset_sorted(v: &[f64]) -> Vec<f64> {
 fn heapify_example_from_spec() {
     let addr = start_server();
     let mut c = Client::connect(addr);
-    let resp = call_and_get(&mut c, "/heapify", Json::obj(vec![("values", Json::Array(nums(&[3.0, 1.0, 2.0])))]));
+    let resp = call_and_get(
+        &mut c,
+        "/heapify",
+        Json::obj(vec![("values", Json::Array(nums(&[3.0, 1.0, 2.0])))]),
+    );
     assert_eq!(resp.get("result"), Some(&Json::Bool(true)));
     let heap = as_f64_vec(resp.get("values").unwrap().get("heap").unwrap());
     assert!(is_min_heap(&heap));
@@ -51,9 +59,22 @@ fn heapify_example_from_spec() {
 fn heapify_empty_input() {
     let addr = start_server();
     let mut c = Client::connect(addr);
-    let resp = call_and_get(&mut c, "/heapify", Json::obj(vec![("values", Json::Array(vec![]))]));
+    let resp = call_and_get(
+        &mut c,
+        "/heapify",
+        Json::obj(vec![("values", Json::Array(vec![]))]),
+    );
     assert_eq!(resp.get("result"), Some(&Json::Bool(true)));
-    assert_eq!(resp.get("values").unwrap().get("heap").unwrap().as_array().unwrap().len(), 0);
+    assert_eq!(
+        resp.get("values")
+            .unwrap()
+            .get("heap")
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
 }
 
 #[test]
@@ -61,7 +82,11 @@ fn heapify_with_duplicates_preserves_multiset() {
     let addr = start_server();
     let mut c = Client::connect(addr);
     let input = [5.0, 5.0, 5.0, -1.0, -1.0, 0.0];
-    let resp = call_and_get(&mut c, "/heapify", Json::obj(vec![("values", Json::Array(nums(&input)))]));
+    let resp = call_and_get(
+        &mut c,
+        "/heapify",
+        Json::obj(vec![("values", Json::Array(nums(&input)))]),
+    );
     let heap = as_f64_vec(resp.get("values").unwrap().get("heap").unwrap());
     assert!(is_min_heap(&heap));
     assert_eq!(multiset_sorted(&heap), multiset_sorted(&input));
@@ -71,17 +96,37 @@ fn heapify_with_duplicates_preserves_multiset() {
 fn heap_sort_example_from_spec() {
     let addr = start_server();
     let mut c = Client::connect(addr);
-    let resp = call_and_get(&mut c, "/heap_sort", Json::obj(vec![("numbers", Json::Array(nums(&[3.0, 1.0, 2.0])))]));
+    let resp = call_and_get(
+        &mut c,
+        "/heap_sort",
+        Json::obj(vec![("numbers", Json::Array(nums(&[3.0, 1.0, 2.0])))]),
+    );
     assert_eq!(resp.get("result"), Some(&Json::Bool(true)));
-    assert_eq!(as_f64_vec(resp.get("values").unwrap().get("sorted").unwrap()), vec![1.0, 2.0, 3.0]);
+    assert_eq!(
+        as_f64_vec(resp.get("values").unwrap().get("sorted").unwrap()),
+        vec![1.0, 2.0, 3.0]
+    );
 }
 
 #[test]
 fn heap_sort_empty_input() {
     let addr = start_server();
     let mut c = Client::connect(addr);
-    let resp = call_and_get(&mut c, "/heap_sort", Json::obj(vec![("numbers", Json::Array(vec![]))]));
-    assert_eq!(resp.get("values").unwrap().get("sorted").unwrap().as_array().unwrap().len(), 0);
+    let resp = call_and_get(
+        &mut c,
+        "/heap_sort",
+        Json::obj(vec![("numbers", Json::Array(vec![]))]),
+    );
+    assert_eq!(
+        resp.get("values")
+            .unwrap()
+            .get("sorted")
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
 }
 
 #[test]
@@ -89,7 +134,11 @@ fn heap_sort_negative_and_fractional_values() {
     let addr = start_server();
     let mut c = Client::connect(addr);
     let input = [3.5, -2.25, 0.0, -100.1, 42.42, -0.001];
-    let resp = call_and_get(&mut c, "/heap_sort", Json::obj(vec![("numbers", Json::Array(nums(&input)))]));
+    let resp = call_and_get(
+        &mut c,
+        "/heap_sort",
+        Json::obj(vec![("numbers", Json::Array(nums(&input)))]),
+    );
     let sorted = as_f64_vec(resp.get("values").unwrap().get("sorted").unwrap());
     assert_eq!(sorted, multiset_sorted(&input));
     assert_eq!(sorted, vec![-100.1, -2.25, -0.001, 0.0, 3.5, 42.42]);
@@ -99,8 +148,15 @@ fn heap_sort_negative_and_fractional_values() {
 fn heap_sort_single_element() {
     let addr = start_server();
     let mut c = Client::connect(addr);
-    let resp = call_and_get(&mut c, "/heap_sort", Json::obj(vec![("numbers", Json::Array(nums(&[7.0])))]));
-    assert_eq!(as_f64_vec(resp.get("values").unwrap().get("sorted").unwrap()), vec![7.0]);
+    let resp = call_and_get(
+        &mut c,
+        "/heap_sort",
+        Json::obj(vec![("numbers", Json::Array(nums(&[7.0])))]),
+    );
+    assert_eq!(
+        as_f64_vec(resp.get("values").unwrap().get("sorted").unwrap()),
+        vec![7.0]
+    );
 }
 
 #[test]
@@ -108,8 +164,15 @@ fn heap_sort_all_duplicates() {
     let addr = start_server();
     let mut c = Client::connect(addr);
     let input = vec![4.0; 20];
-    let resp = call_and_get(&mut c, "/heap_sort", Json::obj(vec![("numbers", Json::Array(nums(&input)))]));
-    assert_eq!(as_f64_vec(resp.get("values").unwrap().get("sorted").unwrap()), input);
+    let resp = call_and_get(
+        &mut c,
+        "/heap_sort",
+        Json::obj(vec![("numbers", Json::Array(nums(&input)))]),
+    );
+    assert_eq!(
+        as_f64_vec(resp.get("values").unwrap().get("sorted").unwrap()),
+        input
+    );
 }
 
 #[test]
@@ -119,11 +182,25 @@ fn heap_sort_already_sorted_and_reverse_sorted() {
     let ascending: Vec<f64> = (0..50).map(|i| i as f64).collect();
     let descending: Vec<f64> = ascending.iter().rev().cloned().collect();
 
-    let resp = call_and_get(&mut c, "/heap_sort", Json::obj(vec![("numbers", Json::Array(nums(&ascending)))]));
-    assert_eq!(as_f64_vec(resp.get("values").unwrap().get("sorted").unwrap()), ascending);
+    let resp = call_and_get(
+        &mut c,
+        "/heap_sort",
+        Json::obj(vec![("numbers", Json::Array(nums(&ascending)))]),
+    );
+    assert_eq!(
+        as_f64_vec(resp.get("values").unwrap().get("sorted").unwrap()),
+        ascending
+    );
 
-    let resp = call_and_get(&mut c, "/heap_sort", Json::obj(vec![("numbers", Json::Array(nums(&descending)))]));
-    assert_eq!(as_f64_vec(resp.get("values").unwrap().get("sorted").unwrap()), ascending);
+    let resp = call_and_get(
+        &mut c,
+        "/heap_sort",
+        Json::obj(vec![("numbers", Json::Array(nums(&descending)))]),
+    );
+    assert_eq!(
+        as_f64_vec(resp.get("values").unwrap().get("sorted").unwrap()),
+        ascending
+    );
 }
 
 #[test]
@@ -134,7 +211,11 @@ fn heapify_missing_field_fails_without_crashing_connection() {
     assert_eq!(resp.get("result"), Some(&Json::Bool(false)));
 
     // connection still alive
-    let resp = call_and_get(&mut c, "/heap_sort", Json::obj(vec![("numbers", Json::Array(nums(&[1.0])))]));
+    let resp = call_and_get(
+        &mut c,
+        "/heap_sort",
+        Json::obj(vec![("numbers", Json::Array(nums(&[1.0])))]),
+    );
     assert_eq!(resp.get("result"), Some(&Json::Bool(true)));
 }
 
@@ -145,7 +226,10 @@ fn heap_sort_rejects_non_numeric_array_entries() {
     let resp = call_and_get(
         &mut c,
         "/heap_sort",
-        Json::obj(vec![("numbers", Json::Array(vec![Json::Number(1.0), Json::Bool(true), Json::Number(2.0)]))]),
+        Json::obj(vec![(
+            "numbers",
+            Json::Array(vec![Json::Number(1.0), Json::Bool(true), Json::Number(2.0)]),
+        )]),
     );
     assert_eq!(resp.get("result"), Some(&Json::Bool(false)));
 }
@@ -165,7 +249,11 @@ fn heap_sort_large_random_array_matches_sort() {
     };
     let input: Vec<f64> = (0..3000).map(|_| next()).collect();
 
-    let resp = call_and_get(&mut c, "/heap_sort", Json::obj(vec![("numbers", Json::Array(nums(&input)))]));
+    let resp = call_and_get(
+        &mut c,
+        "/heap_sort",
+        Json::obj(vec![("numbers", Json::Array(nums(&input)))]),
+    );
     let sorted = as_f64_vec(resp.get("values").unwrap().get("sorted").unwrap());
     assert_eq!(sorted, multiset_sorted(&input));
     assert!(sorted.windows(2).all(|w| w[0] <= w[1]));

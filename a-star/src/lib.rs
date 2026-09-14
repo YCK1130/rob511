@@ -1,7 +1,12 @@
+#[path = "lib/astar.rs"]
 pub mod astar;
 pub mod broker;
+#[path = "lib/grid.rs"]
 pub mod grid;
+#[path = "lib/heap.rs"]
 pub mod heap;
+#[path = "lib/json.rs"]
 pub mod json;
+pub mod nodes;
 pub mod server;
 pub mod services;

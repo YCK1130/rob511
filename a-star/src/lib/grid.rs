@@ -73,9 +73,19 @@ mod tests {
     use super::*;
     use crate::json::{parse, Json};
 
-    fn sample_json(resolution: f64, width: i64, height: i64, origin_x: f64, origin_y: f64, data: &[i64]) -> Json {
+    fn sample_json(
+        resolution: f64,
+        width: i64,
+        height: i64,
+        origin_x: f64,
+        origin_y: f64,
+        data: &[i64],
+    ) -> Json {
         Json::obj(vec![
-            ("header", Json::obj(vec![("frame_id", Json::String("map".into()))])),
+            (
+                "header",
+                Json::obj(vec![("frame_id", Json::String("map".into()))]),
+            ),
             (
                 "info",
                 Json::obj(vec![
@@ -114,7 +124,8 @@ mod tests {
 
     #[test]
     fn out_of_bounds_is_blocked_not_panicking() {
-        let grid = OccupancyGrid::from_json(&sample_json(1.0, 2, 2, 0.0, 0.0, &[0, 0, 0, 0])).unwrap();
+        let grid =
+            OccupancyGrid::from_json(&sample_json(1.0, 2, 2, 0.0, 0.0, &[0, 0, 0, 0])).unwrap();
         assert!(!grid.is_free(-1, 0));
         assert!(!grid.is_free(0, -1));
         assert!(!grid.is_free(2, 0));
@@ -143,7 +154,8 @@ mod tests {
 
     #[test]
     fn world_to_cell_round_trips_through_cell_to_world() {
-        let grid = OccupancyGrid::from_json(&sample_json(0.37, 10, 10, -2.1, 5.3, &[0; 100])).unwrap();
+        let grid =
+            OccupancyGrid::from_json(&sample_json(0.37, 10, 10, -2.1, 5.3, &[0; 100])).unwrap();
         for cx in 0..10 {
             for cy in 0..10 {
                 let (wx, wy) = grid.cell_to_world(cx, cy);
