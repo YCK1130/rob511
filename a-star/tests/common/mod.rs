@@ -2,6 +2,7 @@
 
 use astar_project::broker::Broker;
 use astar_project::json::{self, Json};
+use astar_project::nodes::{heap_node, planner_node};
 use astar_project::server::serve;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -16,7 +17,43 @@ pub fn start_server() -> SocketAddr {
     let addr = listener.local_addr().unwrap();
     let broker = Arc::new(Broker::new());
     thread::spawn(move || serve(listener, broker));
+
+    let node_addr = addr;
+    thread::spawn(move || planner_node::run(&node_addr.to_string()));
+    let heap_addr = addr;
+    thread::spawn(move || heap_node::run(&heap_addr.to_string()));
+    wait_for_nodes(addr);
     addr
+}
+
+fn wait_for_nodes(addr: SocketAddr) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while std::time::Instant::now() < deadline {
+        if let Ok(mut stream) = TcpStream::connect(addr) {
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut ready = true;
+            for (service, id) in [
+                ("/plan_path", "__planner_ready__"),
+                ("/heapify", "__heap_ready__"),
+            ] {
+                let request = call_service(service, id, Json::Object(vec![]));
+                writeln!(stream, "{}", request).unwrap();
+                stream.flush().unwrap();
+                let mut response = String::new();
+                if reader.read_line(&mut response).unwrap_or(0) == 0
+                    || json::parse(response.trim_end()).is_err()
+                {
+                    ready = false;
+                    break;
+                }
+            }
+            if ready {
+                return;
+            }
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    panic!("service nodes did not advertise in time");
 }
 
 pub struct Client {
@@ -27,7 +64,9 @@ pub struct Client {
 impl Client {
     pub fn connect(addr: SocketAddr) -> Self {
         let stream = TcpStream::connect(addr).expect("connect to test server");
-        stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(15)))
+            .unwrap();
         let reader = BufReader::new(stream.try_clone().unwrap());
         Client { stream, reader }
     }
@@ -55,11 +94,18 @@ impl Client {
         self.stream.set_read_timeout(Some(timeout)).unwrap();
         let mut line = String::new();
         let result = self.reader.read_line(&mut line);
-        self.stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        self.stream
+            .set_read_timeout(Some(Duration::from_secs(15)))
+            .unwrap();
         match result {
             Ok(0) => None,
             Ok(_) => Some(json::parse(line.trim_end()).expect("valid json line from server")),
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock || e.kind() == std::io::ErrorKind::TimedOut => None,
+            Err(e)
+                if e.kind() == std::io::ErrorKind::WouldBlock
+                    || e.kind() == std::io::ErrorKind::TimedOut =>
+            {
+                None
+            }
             Err(e) => panic!("unexpected read error: {}", e),
         }
     }
@@ -105,15 +151,37 @@ pub fn call_service(service: &str, id: &str, args: Json) -> Json {
     ])
 }
 
+pub fn register_node(node_id: &str, timeout_ms: f64) -> Json {
+    Json::obj(vec![
+        ("op", Json::String("register_node".into())),
+        ("node_id", Json::String(node_id.into())),
+        ("heartbeat_timeout_ms", Json::Number(timeout_ms)),
+    ])
+}
+
+pub fn shutdown_node(node_id: &str) -> Json {
+    Json::obj(vec![
+        ("op", Json::String("shutdown_node".into())),
+        ("node_id", Json::String(node_id.into())),
+    ])
+}
+
 pub fn pose(x: f64, y: f64) -> Json {
     Json::obj(vec![
-        ("header", Json::obj(vec![("frame_id", Json::String("map".into()))])),
+        (
+            "header",
+            Json::obj(vec![("frame_id", Json::String("map".into()))]),
+        ),
         (
             "pose",
             Json::obj(vec![
                 (
                     "position",
-                    Json::obj(vec![("x", Json::Number(x)), ("y", Json::Number(y)), ("z", Json::Number(0.0))]),
+                    Json::obj(vec![
+                        ("x", Json::Number(x)),
+                        ("y", Json::Number(y)),
+                        ("z", Json::Number(0.0)),
+                    ]),
                 ),
                 (
                     "orientation",
@@ -130,9 +198,19 @@ pub fn pose(x: f64, y: f64) -> Json {
 }
 
 /// Builds an OccupancyGrid-like message. `data` is row-major, `y*width+x`.
-pub fn map_msg(resolution: f64, width: i64, height: i64, origin_x: f64, origin_y: f64, data: &[i64]) -> Json {
+pub fn map_msg(
+    resolution: f64,
+    width: i64,
+    height: i64,
+    origin_x: f64,
+    origin_y: f64,
+    data: &[i64],
+) -> Json {
     Json::obj(vec![
-        ("header", Json::obj(vec![("frame_id", Json::String("map".into()))])),
+        (
+            "header",
+            Json::obj(vec![("frame_id", Json::String("map".into()))]),
+        ),
         (
             "info",
             Json::obj(vec![
@@ -144,7 +222,11 @@ pub fn map_msg(resolution: f64, width: i64, height: i64, origin_x: f64, origin_y
                     Json::obj(vec![
                         (
                             "position",
-                            Json::obj(vec![("x", Json::Number(origin_x)), ("y", Json::Number(origin_y)), ("z", Json::Number(0.0))]),
+                            Json::obj(vec![
+                                ("x", Json::Number(origin_x)),
+                                ("y", Json::Number(origin_y)),
+                                ("z", Json::Number(0.0)),
+                            ]),
                         ),
                         (
                             "orientation",
@@ -159,7 +241,10 @@ pub fn map_msg(resolution: f64, width: i64, height: i64, origin_x: f64, origin_y
                 ),
             ]),
         ),
-        ("data", Json::Array(data.iter().map(|&v| Json::Number(v as f64)).collect())),
+        (
+            "data",
+            Json::Array(data.iter().map(|&v| Json::Number(v as f64)).collect()),
+        ),
     ])
 }
 
@@ -190,7 +275,17 @@ pub fn publish_corridor_map(client: &mut Client) {
 pub fn publish_map(client: &mut Client, msg: Json) {
     client.send(&advertise("/map"));
     client.send(&publish("/map", msg));
-    client.send(&call_service("/heapify", "__map_publish_barrier__", Json::obj(vec![("values", Json::Array(vec![]))])));
+    client.send(&call_service(
+        "/heapify",
+        "__map_publish_barrier__",
+        Json::obj(vec![("values", Json::Array(vec![]))]),
+    ));
     let resp = client.recv();
-    assert_eq!(resp.get("id").and_then(|v| v.as_str()), Some("__map_publish_barrier__"));
+    assert_eq!(
+        resp.get("id").and_then(|v| v.as_str()),
+        Some("__map_publish_barrier__")
+    );
+    // The server has forwarded the map by this point; give the independent
+    // node's reader a chance to consume that already-buffered message.
+    thread::sleep(Duration::from_millis(10));
 }

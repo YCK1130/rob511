@@ -1,15 +1,24 @@
-use crate::grid::OccupancyGrid;
 use crate::json::Json;
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
-use std::net::TcpStream;
+use std::net::{Shutdown, TcpStream};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
 
 pub type ClientId = u64;
 
 struct Subscriber {
     id: ClientId,
+    writer: Arc<Mutex<TcpStream>>,
+}
+
+struct NodeLease {
+    node_id: String,
+    heartbeat_timeout: Duration,
+    service_timeout: Duration,
+    last_seen: Instant,
     writer: Arc<Mutex<TcpStream>>,
 }
 
@@ -19,10 +28,8 @@ struct BrokerState {
     /// connection may only publish on a topic it has advertised, and loses
     /// that right the moment it unadvertises (or disconnects).
     advertised_topics: HashSet<(ClientId, String)>,
-    map: Option<OccupancyGrid>,
     /// Which connection currently provides each dynamically-advertised
-    /// service (distinct from the four built-in services, which are always
-    /// handled locally and never routed through here).
+    /// service. Multiple services can belong to the same node connection.
     service_providers: HashMap<String, (ClientId, Arc<Mutex<TcpStream>>)>,
     /// Calls forwarded to a provider, keyed by a broker-generated
     /// correlation id (not the original caller's own `id`, which could
@@ -33,6 +40,7 @@ struct BrokerState {
     /// whichever connection happens to send a message with a matching id.
     pending_calls: HashMap<u64, (ClientId, Sender<Json>)>,
     next_call_id: u64,
+    nodes: HashMap<ClientId, NodeLease>,
 }
 
 pub struct Broker {
@@ -45,11 +53,162 @@ impl Broker {
             state: Mutex::new(BrokerState {
                 subscribers: HashMap::new(),
                 advertised_topics: HashSet::new(),
-                map: None,
                 service_providers: HashMap::new(),
                 pending_calls: HashMap::new(),
                 next_call_id: 1,
+                nodes: HashMap::new(),
             }),
+        }
+    }
+
+    pub fn start_heartbeat_monitor(self: &Arc<Self>) {
+        let broker = self.clone();
+        thread::spawn(move || loop {
+            thread::sleep(Duration::from_millis(50));
+            broker.expire_nodes();
+        });
+    }
+
+    pub fn register_node(
+        &self,
+        id: ClientId,
+        node_id: &str,
+        heartbeat_timeout: Duration,
+        service_timeout: Duration,
+        writer: Arc<Mutex<TcpStream>>,
+    ) -> Result<(), String> {
+        if node_id.is_empty() || heartbeat_timeout.is_zero() || service_timeout.is_zero() {
+            return Err(
+                "node_id, heartbeat_timeout_ms, and service_timeout_ms are required".into(),
+            );
+        }
+        let mut st = self.state.lock().unwrap();
+        if st.nodes.values().any(|node| node.node_id == node_id) {
+            return Err(format!("node '{}' is already connected", node_id));
+        }
+        st.nodes.insert(
+            id,
+            NodeLease {
+                node_id: node_id.to_string(),
+                heartbeat_timeout,
+                service_timeout,
+                last_seen: Instant::now(),
+                writer,
+            },
+        );
+        Ok(())
+    }
+
+    pub fn heartbeat(&self, id: ClientId, node_id: &str) -> bool {
+        let mut st = self.state.lock().unwrap();
+        if let Some(node) = st.nodes.get_mut(&id) {
+            if node.node_id == node_id {
+                node.last_seen = Instant::now();
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Any valid provider response proves that the node is alive, even if a
+    /// busy writer briefly delayed its periodic heartbeat.
+    pub fn touch_node(&self, id: ClientId) {
+        if let Some(node) = self.state.lock().unwrap().nodes.get_mut(&id) {
+            node.last_seen = Instant::now();
+        }
+    }
+
+    fn expire_nodes(&self) {
+        let expired: Vec<ClientId> = {
+            let st = self.state.lock().unwrap();
+            let now = Instant::now();
+            st.nodes
+                .iter()
+                .filter(|(id, node)| {
+                    now.duration_since(node.last_seen) >= node.heartbeat_timeout
+                        && !st
+                            .pending_calls
+                            .values()
+                            .any(|(provider_id, _)| provider_id == *id)
+                })
+                .map(|(id, _)| *id)
+                .collect()
+        };
+        for id in expired {
+            self.disconnect_client(id, "heartbeat_timeout");
+        }
+    }
+
+    pub fn disconnect_client(&self, id: ClientId, reason: &str) {
+        let (writer, notifications, pending_failures) = {
+            let mut st = self.state.lock().unwrap();
+            let node = st.nodes.remove(&id);
+            let writer = node.as_ref().map(|node| node.writer.clone());
+            let advertised_topics: HashSet<String> = st
+                .advertised_topics
+                .iter()
+                .filter(|(provider_id, _)| *provider_id == id)
+                .map(|(_, topic)| topic.clone())
+                .collect();
+            let mut topics = Vec::new();
+            let mut recipients: Vec<Arc<Mutex<TcpStream>>> = Vec::new();
+            for (topic, subscribers) in st.subscribers.iter_mut() {
+                if advertised_topics.contains(topic) {
+                    topics.push(topic.clone());
+                    recipients.extend(
+                        subscribers
+                            .iter()
+                            .map(|subscriber| subscriber.writer.clone()),
+                    );
+                }
+                subscribers.retain(|subscriber| subscriber.id != id);
+            }
+            st.service_providers
+                .retain(|_, (provider_id, _)| *provider_id != id);
+            st.advertised_topics
+                .retain(|(provider_id, _)| *provider_id != id);
+            let pending_failures: Vec<Sender<Json>> = st
+                .pending_calls
+                .iter()
+                .filter(|(_, (provider_id, _))| *provider_id == id)
+                .map(|(_, (_, sender))| sender.clone())
+                .collect();
+            st.pending_calls
+                .retain(|_, (provider_id, _)| *provider_id != id);
+            let notification = node.map(|node| {
+                Json::obj(vec![
+                    ("op", Json::String("node_disconnect".into())),
+                    ("node_id", Json::String(node.node_id)),
+                    ("reason", Json::String(reason.into())),
+                    (
+                        "topics",
+                        Json::Array(topics.into_iter().map(Json::String).collect()),
+                    ),
+                ])
+            });
+            (
+                writer,
+                notification.map(|message| (recipients, message)),
+                pending_failures,
+            )
+        };
+
+        let failure = Json::obj(vec![
+            ("result", Json::Bool(false)),
+            ("values", Json::Object(vec![])),
+            ("status", Json::String("provider node disconnected".into())),
+        ]);
+        for sender in pending_failures {
+            let _ = sender.send(failure.clone());
+        }
+
+        if let Some((recipients, message)) = notifications {
+            for recipient in recipients {
+                send_line(&recipient, &message.to_string());
+            }
+        }
+        if let Some(writer) = writer {
+            let _ = writer.lock().unwrap().shutdown(Shutdown::Both);
         }
     }
 
@@ -69,17 +228,7 @@ impl Broker {
     }
 
     pub fn unsubscribe_all(&self, id: ClientId) {
-        let mut st = self.state.lock().unwrap();
-        for v in st.subscribers.values_mut() {
-            v.retain(|s| s.id != id);
-        }
-        // Drop any services this connection provided, so a later call to
-        // them cleanly reports "unknown service" instead of forwarding
-        // into a now-dead socket.
-        st.service_providers.retain(|_, (pid, _)| *pid != id);
-        // Drop any topics this connection advertised, so a stale publish
-        // racing the disconnect can't still be attributed to it.
-        st.advertised_topics.retain(|(pid, _)| *pid != id);
+        self.disconnect_client(id, "connection_closed");
     }
 
     /// Registers this connection as a publisher of `topic`. Only a
@@ -107,25 +256,70 @@ impl Broker {
     /// later advertise for the same name simply replaces the provider.
     pub fn advertise_service(&self, service: &str, id: ClientId, writer: Arc<Mutex<TcpStream>>) {
         let mut st = self.state.lock().unwrap();
-        st.service_providers.insert(service.to_string(), (id, writer));
+        st.service_providers
+            .insert(service.to_string(), (id, writer));
     }
 
     /// Removes this connection's registration for `service`, if it's still
     /// the current provider (a stale unadvertise from a since-replaced
     /// provider is a no-op).
     pub fn unadvertise_service(&self, service: &str, id: ClientId) {
-        let mut st = self.state.lock().unwrap();
-        if st.service_providers.get(service).map(|(pid, _)| *pid) == Some(id) {
+        let notification = {
+            let mut st = self.state.lock().unwrap();
+            if st.service_providers.get(service).map(|(pid, _)| *pid) != Some(id) {
+                return;
+            }
             st.service_providers.remove(service);
+            let node_id = st.nodes.get(&id).map(|node| node.node_id.clone());
+            let topics: HashSet<String> = st
+                .advertised_topics
+                .iter()
+                .filter(|(provider_id, _)| *provider_id == id)
+                .map(|(_, topic)| topic.clone())
+                .collect();
+            let recipients: Vec<Arc<Mutex<TcpStream>>> = st
+                .subscribers
+                .iter()
+                .filter(|(topic, _)| topics.contains(*topic))
+                .flat_map(|(_, subscribers)| {
+                    subscribers
+                        .iter()
+                        .map(|subscriber| subscriber.writer.clone())
+                })
+                .collect();
+            node_id.map(|node_id| {
+                (
+                    recipients,
+                    Json::obj(vec![
+                        ("op", Json::String("service_shutdown".into())),
+                        ("node_id", Json::String(node_id)),
+                        ("service", Json::String(service.into())),
+                    ]),
+                )
+            })
+        };
+        if let Some((recipients, message)) = notification {
+            for recipient in recipients {
+                send_line(&recipient, &message.to_string());
+            }
         }
     }
 
     /// Returns the current provider's connection id and writer, so a
     /// forwarded call can be tied to *that* connection specifically (see
     /// `begin_pending_call`).
-    pub fn find_provider(&self, service: &str) -> Option<(ClientId, Arc<Mutex<TcpStream>>)> {
+    pub fn find_provider(
+        &self,
+        service: &str,
+    ) -> Option<(ClientId, Arc<Mutex<TcpStream>>, Option<Duration>)> {
         let st = self.state.lock().unwrap();
-        st.service_providers.get(service).map(|(pid, w)| (*pid, w.clone()))
+        st.service_providers.get(service).map(|(pid, writer)| {
+            (
+                *pid,
+                writer.clone(),
+                st.nodes.get(pid).map(|node| node.service_timeout),
+            )
+        })
     }
 
     /// Registers a channel to be woken up when `provider_id`'s
@@ -150,7 +344,11 @@ impl Broker {
     /// delivered.
     pub fn deliver_service_response(&self, correlation_id: u64, from_client: ClientId, msg: Json) {
         let mut st = self.state.lock().unwrap();
-        let matches_provider = st.pending_calls.get(&correlation_id).map(|(pid, _)| *pid == from_client).unwrap_or(false);
+        let matches_provider = st
+            .pending_calls
+            .get(&correlation_id)
+            .map(|(pid, _)| *pid == from_client)
+            .unwrap_or(false);
         if !matches_provider {
             return;
         }
@@ -186,19 +384,6 @@ impl Broker {
         for writer in writers {
             send_line(&writer, &line);
         }
-    }
-
-    pub fn set_map(&self, grid: OccupancyGrid) {
-        let mut st = self.state.lock().unwrap();
-        st.map = Some(grid);
-    }
-
-    /// Clones the current map and immediately releases the broker lock, so
-    /// a slow consumer (e.g. A* over a large grid) never holds up unrelated
-    /// publishes, subscribes, or other service calls on other connections.
-    pub fn get_map(&self) -> Option<OccupancyGrid> {
-        let st = self.state.lock().unwrap();
-        st.map.clone()
     }
 }
 

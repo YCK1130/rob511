@@ -56,13 +56,25 @@ fn many_concurrent_clients_mixed_workload() {
                     match call_idx % 3 {
                         0 => {
                             let n = 8 + (rng.next_range(20) as usize);
-                            let values: Vec<Json> = (0..n).map(|_| Json::Number(rng.next_f64(-1000.0, 1000.0))).collect();
-                            c.send(&call_service("/heapify", &id, Json::obj(vec![("values", Json::Array(values))])));
+                            let values: Vec<Json> = (0..n)
+                                .map(|_| Json::Number(rng.next_f64(-1000.0, 1000.0)))
+                                .collect();
+                            c.send(&call_service(
+                                "/heapify",
+                                &id,
+                                Json::obj(vec![("values", Json::Array(values))]),
+                            ));
                         }
                         1 => {
                             let n = 8 + (rng.next_range(20) as usize);
-                            let values: Vec<Json> = (0..n).map(|_| Json::Number(rng.next_f64(-1000.0, 1000.0))).collect();
-                            c.send(&call_service("/heap_sort", &id, Json::obj(vec![("numbers", Json::Array(values))])));
+                            let values: Vec<Json> = (0..n)
+                                .map(|_| Json::Number(rng.next_f64(-1000.0, 1000.0)))
+                                .collect();
+                            c.send(&call_service(
+                                "/heap_sort",
+                                &id,
+                                Json::obj(vec![("numbers", Json::Array(values))]),
+                            ));
                         }
                         _ => {
                             let sx = rng.next_range(40) as f64 + 0.5;
@@ -72,7 +84,11 @@ fn many_concurrent_clients_mixed_workload() {
                             c.send(&call_service(
                                 "/plan_path",
                                 &id,
-                                Json::obj(vec![("start", pose(sx, sy)), ("goal", pose(gx, gy)), ("tolerance", Json::Number(0.0))]),
+                                Json::obj(vec![
+                                    ("start", pose(sx, sy)),
+                                    ("goal", pose(gx, gy)),
+                                    ("tolerance", Json::Number(0.0)),
+                                ]),
                             ));
                         }
                     }
@@ -94,7 +110,11 @@ fn many_concurrent_clients_mixed_workload() {
     }
     let elapsed = start.elapsed();
 
-    assert_eq!(failures.load(Ordering::SeqCst), 0, "no request should fail or mis-correlate under load");
+    assert_eq!(
+        failures.load(Ordering::SeqCst),
+        0,
+        "no request should fail or mis-correlate under load"
+    );
     assert!(
         elapsed < Duration::from_secs(15),
         "{} clients x {} calls took {:?}, looks like contention/deadlock",
@@ -121,11 +141,29 @@ fn large_grid_astar_under_concurrent_load_stays_correct_and_responsive() {
                 c.send(&call_service(
                     "/plan_path",
                     "corner-to-corner",
-                    Json::obj(vec![("start", pose(0.5, 0.5)), ("goal", pose(149.5, 149.5)), ("tolerance", Json::Number(0.0))]),
+                    Json::obj(vec![
+                        ("start", pose(0.5, 0.5)),
+                        ("goal", pose(149.5, 149.5)),
+                        ("tolerance", Json::Number(0.0)),
+                    ]),
                 ));
                 let resp = c.recv();
-                assert!(resp.get("result") == Some(&Json::Bool(true)), "planner {} failed", i);
-                let len = resp.get("values").unwrap().get("plan").unwrap().get("poses").unwrap().as_array().unwrap().len();
+                assert!(
+                    resp.get("result") == Some(&Json::Bool(true)),
+                    "planner {} failed: {:?}",
+                    i,
+                    resp
+                );
+                let len = resp
+                    .get("values")
+                    .unwrap()
+                    .get("plan")
+                    .unwrap()
+                    .get("poses")
+                    .unwrap()
+                    .as_array()
+                    .unwrap()
+                    .len();
                 assert_eq!(len, 299, "manhattan distance 298 + 1 for planner {}", i);
             })
         })
@@ -138,12 +176,25 @@ fn large_grid_astar_under_concurrent_load_stays_correct_and_responsive() {
     // A heap call issued concurrently must not be stuck behind the A* runs.
     let mut probe = Client::connect(addr);
     let probe_start = Instant::now();
-    probe.send(&call_service("/heapify", "probe", Json::obj(vec![("values", Json::Array(vec![Json::Number(1.0)]))])));
+    probe.send(&call_service(
+        "/heapify",
+        "probe",
+        Json::obj(vec![("values", Json::Array(vec![Json::Number(1.0)]))]),
+    ));
     let _ = probe.recv();
     let probe_latency = probe_start.elapsed();
 
-    assert!(elapsed < Duration::from_secs(10), "{} concurrent large-grid plans took {:?}", CONCURRENT_PLANNERS, elapsed);
-    assert!(probe_latency < Duration::from_secs(1), "heapify probe took {:?}, map lock may be over-held", probe_latency);
+    assert!(
+        elapsed < Duration::from_secs(10),
+        "{} concurrent large-grid plans took {:?}",
+        CONCURRENT_PLANNERS,
+        elapsed
+    );
+    assert!(
+        probe_latency < Duration::from_secs(1),
+        "heapify probe took {:?}, map lock may be over-held",
+        probe_latency
+    );
 }
 
 #[test]
@@ -152,21 +203,40 @@ fn very_large_heap_sort_array() {
     let mut c = Client::connect(addr);
     let mut rng = Rng(0x9E3779B9);
     let n = 50_000;
-    let values: Vec<Json> = (0..n).map(|_| Json::Number(rng.next_f64(-1e6, 1e6))).collect();
+    let values: Vec<Json> = (0..n)
+        .map(|_| Json::Number(rng.next_f64(-1e6, 1e6)))
+        .collect();
 
     let start = Instant::now();
-    c.send(&call_service("/heap_sort", "big", Json::obj(vec![("numbers", Json::Array(values))])));
+    c.send(&call_service(
+        "/heap_sort",
+        "big",
+        Json::obj(vec![("numbers", Json::Array(values))]),
+    ));
     let resp = c.recv();
     let elapsed = start.elapsed();
 
     assert_eq!(resp.get("result"), Some(&Json::Bool(true)));
-    let sorted = resp.get("values").unwrap().get("sorted").unwrap().as_array().unwrap();
+    let sorted = resp
+        .get("values")
+        .unwrap()
+        .get("sorted")
+        .unwrap()
+        .as_array()
+        .unwrap();
     assert_eq!(sorted.len(), n);
     assert!(
-        sorted.windows(2).all(|w| w[0].as_f64().unwrap() <= w[1].as_f64().unwrap()),
+        sorted
+            .windows(2)
+            .all(|w| w[0].as_f64().unwrap() <= w[1].as_f64().unwrap()),
         "output must be fully ascending"
     );
-    assert!(elapsed < Duration::from_secs(5), "sorting {} elements took {:?}", n, elapsed);
+    assert!(
+        elapsed < Duration::from_secs(5),
+        "sorting {} elements took {:?}",
+        n,
+        elapsed
+    );
 }
 
 #[test]
@@ -178,7 +248,11 @@ fn rapid_connect_disconnect_churn_does_not_degrade_server() {
         c.send(&subscribe("/churn"));
         let _ = c.recv();
         if i % 7 == 0 {
-            c.send(&call_service("/heapify", "churn", Json::obj(vec![("values", Json::Array(vec![Json::Number(1.0)]))])));
+            c.send(&call_service(
+                "/heapify",
+                "churn",
+                Json::obj(vec![("values", Json::Array(vec![Json::Number(1.0)]))]),
+            ));
             let _ = c.recv();
         }
         // client drops here, forcing the server to clean up mid-churn
@@ -186,7 +260,14 @@ fn rapid_connect_disconnect_churn_does_not_degrade_server() {
 
     // Server must still be fully responsive after hundreds of connect/disconnect cycles.
     let mut c = Client::connect(addr);
-    c.send(&call_service("/heap_sort", "still-alive", Json::obj(vec![("numbers", Json::Array(vec![Json::Number(3.0), Json::Number(1.0)]))])));
+    c.send(&call_service(
+        "/heap_sort",
+        "still-alive",
+        Json::obj(vec![(
+            "numbers",
+            Json::Array(vec![Json::Number(3.0), Json::Number(1.0)]),
+        )]),
+    ));
     let resp = c.recv();
     assert_eq!(resp.get("result"), Some(&Json::Bool(true)));
 }
@@ -207,14 +288,26 @@ fn many_subscribers_survive_bursty_publishing() {
     publisher.send(&advertise("/burst"));
     const MESSAGES: usize = 100;
     for i in 0..MESSAGES {
-        publisher.send(&publish("/burst", Json::obj(vec![("data", Json::Number(i as f64))])));
+        publisher.send(&publish(
+            "/burst",
+            Json::obj(vec![("data", Json::Number(i as f64))]),
+        ));
     }
 
     for sub in subs.iter_mut() {
         for expected in 0..MESSAGES {
             let msg = sub.recv();
-            let got = msg.get("msg").unwrap().get("data").unwrap().as_f64().unwrap();
-            assert_eq!(got, expected as f64, "publishes must arrive in order per subscriber");
+            let got = msg
+                .get("msg")
+                .unwrap()
+                .get("data")
+                .unwrap()
+                .as_f64()
+                .unwrap();
+            assert_eq!(
+                got, expected as f64,
+                "publishes must arrive in order per subscriber"
+            );
         }
     }
 }
