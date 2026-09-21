@@ -8,14 +8,15 @@ remains unchanged; only the topics and services below are new.
 
 ## Progress update (2026-09-21)
 
-- The standalone `/arm_sim/integration_step` component is complete and tested end-to-end through
-  the rosbridge TCP boundary.
-- The transport-free arm model is implemented and unit-tested: 2/3-link parameters, Lagrangian
-  forward dynamics, all four live integrators, and PID/pause/reset state semantics.
-- Parameter updates now apply valid fields independently while preserving invalid fields, ready
-  for `/arm_sim/set_params`; the service adapter and readback response remain outstanding.
-- Live-arm topic publishing and stateful service adapters are still outstanding; their checklist
-  entries remain unchecked until their complete public contracts are implemented.
+- Sections 0–6 are complete and verified: the crate is renamed to `pendularm`; the live arm ticks
+  on its own 60 Hz thread and publishes `/joint_states` while serving `/joint_trajectory`; every
+  `/arm_sim/*` and `/pid_controller/*` service (including the previously-missing `set_integrator`
+  and `set_gains`) matches the published response shapes; the general n-link Lagrangian dynamics,
+  the four shared integrator substages, and PID convergence/large-timestep behavior all have
+  regression coverage; and the full flow was exercised over the real rosbridge TCP boundary for
+  both `ARM_SIM_LINKS=2` and `=3`.
+- Inverse kinematics (`/ik/solve`), the IK action node, and the IK trial harness (sections 7–9)
+  are next; none of their services exist yet.
 
 ## Development guidelines
 
@@ -40,34 +41,34 @@ remains unchanged; only the topics and services below are new.
 
 ## 0. Submission and runtime contract
 
-- [ ] Rename the Cargo package from `astar_project` to a Pendularm-appropriate name and update
+- [x] Rename the Cargo package from `astar_project` to a Pendularm-appropriate name and update
   all binary imports.
-- [ ] Keep the top-level `Makefile` targets `make build`, `make run`, and `make clean`.
-- [ ] Ensure `make build` is noninteractive, repeatable, and offline.
-- [ ] Make `make run` launch the runtime in the foreground on `127.0.0.1:9095`.
-- [ ] Read `ARM_SIM_LINKS` at startup: accept `"2"` or `"3"`; use a 2-link arm when it is unset.
-- [ ] Do not use a physics engine or ODE-solver library.
-- [ ] Preserve the Project 1 rosbridge envelope: topic payloads are sent as-is and service
+- [x] Keep the top-level `Makefile` targets `make build`, `make run`, and `make clean`.
+- [x] Ensure `make build` is noninteractive, repeatable, and offline.
+- [x] Make `make run` launch the runtime in the foreground on `127.0.0.1:9095`.
+- [x] Read `ARM_SIM_LINKS` at startup: accept `"2"` or `"3"`; use a 2-link arm when it is unset.
+- [x] Do not use a physics engine or ODE-solver library.
+- [x] Preserve the Project 1 rosbridge envelope: topic payloads are sent as-is and service
   responses use `{"values": {...}, "result": <bool>, "status": <string>}`.
 
 ## 1. Foundation and state model
 
-- [ ] Add an `arm_sim` module/node containing all live simulation state:
-  - [ ] link count, lengths, masses, gravity
-  - [ ] simulation time, timestep, pause state, and selected integrator
-  - [ ] joint positions `q`, velocities `qdot`, and most-recent effort
-  - [ ] held position/velocity setpoints
-  - [ ] PID enable state, gains, and bounded integral state
+- [x] Add an `arm_sim` module/node containing all live simulation state:
+  - [x] link count, lengths, masses, gravity
+  - [x] simulation time, timestep, pause state, and selected integrator
+  - [x] joint positions `q`, velocities `qdot`, and most-recent effort
+  - [x] held position/velocity setpoints
+  - [x] PID enable state, gains, and bounded integral state
 - [x] Support a serial planar 2- or 3-link RR arm of uniform rods, with a fixed base and
   gravity in world `-y`.
 - [x] Use relative joint angles; absolute link angle `phi_i = q_1 + ... + q_i`.
-- [ ] Establish a periodic simulation/control loop and continuously publish `/joint_states`
+- [x] Establish a periodic simulation/control loop and continuously publish `/joint_states`
   (a 60 Hz publish rate is a reasonable reference, but not required).
-- [ ] Publish `/joint_states` as
+- [x] Publish `/joint_states` as
   `{"header": {...}, "name": [...], "position": [...], "velocity": [...], "effort": [...]}`;
   all arrays must contain exactly one entry per joint.
-- [ ] Subscribe to `/joint_trajectory` in the documented `JointTrajectory` shape.
-- [ ] Use only the final `points` entry as an immediate, held setpoint—do not interpolate
+- [x] Subscribe to `/joint_trajectory` in the documented `JointTrajectory` shape.
+- [x] Use only the final `points` entry as an immediate, held setpoint—do not interpolate
   waypoints. Use zero target velocities when omitted or of the wrong length.
 
 ## 2. Checkpoint: standalone numerical integration service
@@ -98,32 +99,32 @@ remains unchanged; only the topics and services below are new.
 - [x] Implement velocity Verlet (including a predicted velocity and a second acceleration
   evaluation), not position-only Verlet.
 - [x] Implement classical RK4 with four acceleration evaluations and `1:2:2:1` weights.
-- [ ] Share the same four implementations between `/arm_sim/integration_step` and live-arm
+- [x] Share the same four implementations between `/arm_sim/integration_step` and live-arm
   stepping.
 - [x] Evaluate every integrator substage at its correct fractional time (`t`, `t+dt/2`,
   `t+dt` as applicable), especially for time-varying acceleration.
-- [ ] Implement `/arm_sim/set_integrator`; its `method` and `timestep` fields are independently
+- [x] Implement `/arm_sim/set_integrator`; its `method` and `timestep` fields are independently
   optional for readback, while supplied values must be
   `{"method": "euler"|"midpoint"|"verlet"|"rk4", "timestep": <positive seconds>}`.
   Reject unknown methods and non-positive timesteps without silently falling back.
 
 ## 4. Lagrangian arm dynamics
 
-- [ ] Derive one general `n`-link implementation for `n = 2` and `n = 3`, rather than separate
+- [x] Derive one general `n`-link implementation for `n = 2` and `n = 3`, rather than separate
   hand-derived cases.
-- [ ] Compute a symmetric, positive-definite mass matrix `M(q)` for positive lengths/masses.
-- [ ] Compute the Coriolis/centrifugal term `C(q, qdot) qdot` from the mass matrix / Christoffel
+- [x] Compute a symmetric, positive-definite mass matrix `M(q)` for positive lengths/masses.
+- [x] Compute the Coriolis/centrifugal term `C(q, qdot) qdot` from the mass matrix / Christoffel
   symbols so joints are physically coupled.
-- [ ] Compute gravity load `G(q)` as the potential-energy gradient.
-- [ ] Solve forward dynamics:
+- [x] Compute gravity load `G(q)` as the potential-energy gradient.
+- [x] Solve forward dynamics:
   `qddot = M(q)^-1 * (tau - C(q,qdot)qdot - G(q))`.
-- [ ] Implement a robust small-matrix solve (for example Gauss-Jordan with partial pivoting).
-- [ ] Feed the selected live integrator with that acceleration every physics tick.
-- [ ] Verify: with PID off and nonzero gravity, the reset arm moves unless reset is an exact
+- [x] Implement a robust small-matrix solve (for example Gauss-Jordan with partial pivoting).
+- [x] Feed the selected live integrator with that acceleration every physics tick.
+- [x] Verify: with PID off and nonzero gravity, the reset arm moves unless reset is an exact
   gravity equilibrium.
-- [ ] Verify: at a settled setpoint, effort equals gravity load; verify observable inter-joint
+- [x] Verify: at a settled setpoint, effort equals gravity load; verify observable inter-joint
   coupling for both 2- and 3-link configurations.
-- [ ] Do not hide expected instability at an excessively large timestep.
+- [x] Do not hide expected instability at an excessively large timestep.
 
 ## 5. Simulation-control services
 
@@ -131,28 +132,28 @@ All fields in these service requests are independently optional; `{}` queries cu
 For a partially invalid request, reject only the invalid field and do not modify it; responses
 must still echo the current post-request state.
 
-- [ ] Implement `/arm_sim/set_params`:
-  - [ ] `gravity >= 0`, `masses` and `lengths` exactly `n` positive values
-  - [ ] default gravity is `9.81 m/s^2`
-  - [ ] echo current gravity, masses, and lengths even on an empty or rejected request
-- [ ] Implement `/arm_sim/pause` with `{"data": <bool>}`:
-  - [ ] freeze simulation time, physics, and PID integral while paused
-  - [ ] continue publishing frozen `/joint_states` and serving all requests
-- [ ] Implement `/arm_sim/reset`:
-  - [ ] restore fixed starting pose, zero velocities, and reset simulation time
-  - [ ] reset PID setpoint and integral to match the reset pose
-  - [ ] return resulting `position` and `velocity`
+- [x] Implement `/arm_sim/set_params`:
+  - [x] `gravity >= 0`, `masses` and `lengths` exactly `n` positive values
+  - [x] default gravity is `9.81 m/s^2`
+  - [x] echo current gravity, masses, and lengths even on an empty or rejected request
+- [x] Implement `/arm_sim/pause` with `{"data": <bool>}`:
+  - [x] freeze simulation time, physics, and PID integral while paused
+  - [x] continue publishing frozen `/joint_states` and serving all requests
+- [x] Implement `/arm_sim/reset`:
+  - [x] restore fixed starting pose, zero velocities, and reset simulation time
+  - [x] reset PID setpoint and integral to match the reset pose
+  - [x] return resulting `position` and `velocity`
 
 ## 6. PID controller
 
-- [ ] PID starts disabled; `/joint_states.effort` begins at zero.
-- [ ] Implement `/pid_controller/enable` with `{"data": <bool>}`.
-- [ ] Clear PID integral whenever control is re-enabled after being disabled.
-- [ ] Implement `/pid_controller/set_gains` with independently optional `kp`, `ki`, and `kd`
+- [x] PID starts disabled; `/joint_states.effort` begins at zero.
+- [x] Implement `/pid_controller/enable` with `{"data": <bool>}`.
+- [x] Clear PID integral whenever control is re-enabled after being disabled.
+- [x] Implement `/pid_controller/set_gains` with independently optional `kp`, `ki`, and `kd`
   arrays; reject wrong-length arrays and negative gains without changing that field.
-- [ ] Echo current gains after every gains request.
-- [ ] Preserve integral state when gains change.
-- [ ] At each control update per joint, implement:
+- [x] Echo current gains after every gains request.
+- [x] Preserve integral state when gains change.
+- [x] At each control update per joint, implement:
 
   ```text
   position_error = setpoint_pos - actual_pos
@@ -161,9 +162,9 @@ must still echo the current post-request state.
   effort = kp * position_error + ki * integral + kd * velocity_error
   ```
 
-- [ ] Use commanded target velocity minus measured velocity for the derivative term.
-- [ ] Choose and enforce a fixed anti-windup integral limit.
-- [ ] Confirm reasonable gains converge and hold a commanded setpoint under gravity.
+- [x] Use commanded target velocity minus measured velocity for the derivative term.
+- [x] Choose and enforce a fixed anti-windup integral limit.
+- [x] Confirm reasonable gains converge and hold a commanded setpoint under gravity.
 
 ## 7. Closed-form inverse kinematics
 
