@@ -12,6 +12,8 @@ remains unchanged; only the topics and services below are new.
   the rosbridge TCP boundary.
 - The transport-free arm model is implemented and unit-tested: 2/3-link parameters, Lagrangian
   forward dynamics, all four live integrators, and PID/pause/reset state semantics.
+- Parameter updates now apply valid fields independently while preserving invalid fields, ready
+  for `/arm_sim/set_params`; the service adapter and readback response remain outstanding.
 - Live-arm topic publishing and stateful service adapters are still outstanding; their checklist
   entries remain unchecked until their complete public contracts are implemented.
 

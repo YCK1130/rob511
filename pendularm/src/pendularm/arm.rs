@@ -83,6 +83,21 @@ impl Arm {
         if let Some(value) = kp { self.pid.kp = value; } if let Some(value) = ki { self.pid.ki = value; } if let Some(value) = kd { self.pid.kd = value; }
         Ok(())
     }
+    /// Applies every valid optional parameter independently. Invalid fields are
+    /// left untouched; the caller can return this error while still reporting
+    /// the complete current parameter snapshot required by the service ABI.
+    pub fn set_parameters(&mut self, gravity: Option<f64>, masses: Option<Vec<f64>>, lengths: Option<Vec<f64>>) -> Result<(), &'static str> {
+        let valid_gravity = gravity.map(|value| value.is_finite() && value >= 0.0).unwrap_or(true);
+        let valid_masses = masses.as_ref().map(|values| values.len() == self.links() && values.iter().all(|value| value.is_finite() && *value > 0.0)).unwrap_or(true);
+        let valid_lengths = lengths.as_ref().map(|values| values.len() == self.links() && values.iter().all(|value| value.is_finite() && *value > 0.0)).unwrap_or(true);
+        if valid_gravity { if let Some(value) = gravity { self.params.gravity = value; } }
+        if valid_masses { if let Some(values) = masses { self.params.masses = values; } }
+        if valid_lengths { if let Some(values) = lengths { self.params.lengths = values; } }
+        if !valid_gravity { Err("gravity must be non-negative") }
+        else if !valid_masses { Err("masses must be positive arrays with one value per joint") }
+        else if !valid_lengths { Err("lengths must be positive arrays with one value per joint") }
+        else { Ok(()) }
+    }
     pub fn set_setpoint(&mut self, position: &[f64], velocity: &[f64]) -> Result<(), &'static str> {
         if position.len() != self.links() { return Err("setpoint position has wrong length"); }
         self.setpoint.clone_from_slice(position);
@@ -172,4 +187,5 @@ fn solve(mut a:Vec<Vec<f64>>,mut b:Vec<f64>)->Option<Vec<f64>>{let n=b.len();for
     #[test] fn gravity_accelerates_a_horizontal_unpowered_arm(){let arm=Arm::new(2);let a=acceleration(&arm.params,&[0.0,0.0],&[0.0,0.0],&[0.0,0.0],0.0);assert!(a[0].abs()>1e-6||a[1].abs()>1e-6);}
     #[test] fn pause_and_reset_have_documented_state_semantics(){let mut arm=Arm::new(2);arm.position[0]=1.0;arm.velocity[0]=2.0;arm.time=3.0;arm.paused=true;arm.advance();assert_eq!(arm.time,3.0);arm.reset();assert_eq!(arm.time,0.0);assert_eq!(arm.position,vec![0.0,0.0]);assert_eq!(arm.velocity,vec![0.0,0.0]);}
     #[test] fn enabling_pid_clears_its_integral(){let mut arm=Arm::new(2);arm.pid.enabled=true;let _=arm.pid.effort(&[1.0,1.0],&[0.0,0.0],&[0.0,0.0],&[0.0,0.0],1.0);arm.pid.enabled=false;arm.pid.set_enabled(true);assert_eq!(arm.pid.integral,vec![0.0,0.0]);}
+    #[test] fn invalid_parameters_do_not_overwrite_valid_or_existing_values(){let mut arm=Arm::new(2);let result=arm.set_parameters(Some(4.0),Some(vec![2.0,3.0]),Some(vec![1.0]));assert!(result.is_err());assert_eq!(arm.params.gravity,4.0);assert_eq!(arm.params.masses,vec![2.0,3.0]);assert_eq!(arm.params.lengths,vec![1.0,1.0]);}
 }
