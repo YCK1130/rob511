@@ -1,0 +1,175 @@
+//! Stateful, transport-free planar arm model.
+//!
+//! The model owns no sockets or JSON.  It is consequently suitable for both
+//! deterministic unit tests and the real-time arm-simulation node.
+
+use crate::pendularm::integration::{Integrator, State};
+
+const INTEGRAL_LIMIT: f64 = 20.0;
+
+#[derive(Debug, Clone)]
+pub struct Parameters {
+    pub gravity: f64,
+    pub masses: Vec<f64>,
+    pub lengths: Vec<f64>,
+}
+
+impl Parameters {
+    pub fn new(links: usize) -> Self {
+        assert!((2..=3).contains(&links));
+        Self { gravity: 9.81, masses: vec![1.0; links], lengths: vec![1.0; links] }
+    }
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.gravity < 0.0 { return Err("gravity must be non-negative"); }
+        if self.masses.len() != self.lengths.len() || !(2..=3).contains(&self.masses.len()) { return Err("arm must have two or three links"); }
+        if self.masses.iter().any(|x| !x.is_finite() || *x <= 0.0) { return Err("masses must be positive finite values"); }
+        if self.lengths.iter().any(|x| !x.is_finite() || *x <= 0.0) { return Err("lengths must be positive finite values"); }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Pid {
+    pub enabled: bool,
+    pub kp: Vec<f64>,
+    pub ki: Vec<f64>,
+    pub kd: Vec<f64>,
+    integral: Vec<f64>,
+}
+
+impl Pid {
+    fn new(links: usize) -> Self { Self { enabled: false, kp: vec![0.0; links], ki: vec![0.0; links], kd: vec![0.0; links], integral: vec![0.0; links] } }
+    pub fn reset(&mut self) { self.integral.fill(0.0); }
+    pub fn set_enabled(&mut self, enabled: bool) { if enabled && !self.enabled { self.reset(); } self.enabled = enabled; }
+    fn effort(&mut self, setpoint: &[f64], setpoint_velocity: &[f64], position: &[f64], velocity: &[f64], dt: f64) -> Vec<f64> {
+        if !self.enabled { return vec![0.0; position.len()]; }
+        (0..position.len()).map(|i| {
+            let position_error = setpoint[i] - position[i];
+            self.integral[i] = (self.integral[i] + position_error * dt).clamp(-INTEGRAL_LIMIT, INTEGRAL_LIMIT);
+            self.kp[i] * position_error + self.ki[i] * self.integral[i] + self.kd[i] * (setpoint_velocity[i] - velocity[i])
+        }).collect()
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Arm {
+    pub params: Parameters,
+    pub position: Vec<f64>,
+    pub velocity: Vec<f64>,
+    pub effort: Vec<f64>,
+    pub setpoint: Vec<f64>,
+    pub setpoint_velocity: Vec<f64>,
+    pub pid: Pid,
+    pub paused: bool,
+    pub time: f64,
+    pub timestep: f64,
+    pub integrator: Integrator,
+}
+
+impl Arm {
+    pub fn new(links: usize) -> Self {
+        let zeros = vec![0.0; links];
+        Self { params: Parameters::new(links), position: zeros.clone(), velocity: zeros.clone(), effort: zeros.clone(), setpoint: zeros.clone(), setpoint_velocity: zeros.clone(), pid: Pid::new(links), paused: false, time: 0.0, timestep: 0.005, integrator: Integrator::Rk4 }
+    }
+    pub fn links(&self) -> usize { self.position.len() }
+    pub fn reset(&mut self) {
+        self.position.fill(0.0); self.velocity.fill(0.0); self.effort.fill(0.0);
+        self.setpoint.fill(0.0); self.setpoint_velocity.fill(0.0); self.pid.reset(); self.time = 0.0;
+    }
+    pub fn set_gains(&mut self, kp: Option<Vec<f64>>, ki: Option<Vec<f64>>, kd: Option<Vec<f64>>) -> Result<(), &'static str> {
+        for gains in [&kp, &ki, &kd].into_iter().flatten() {
+            if gains.len() != self.links() || gains.iter().any(|x| !x.is_finite() || *x < 0.0) { return Err("gains must be non-negative arrays with one value per joint"); }
+        }
+        if let Some(value) = kp { self.pid.kp = value; } if let Some(value) = ki { self.pid.ki = value; } if let Some(value) = kd { self.pid.kd = value; }
+        Ok(())
+    }
+    pub fn set_setpoint(&mut self, position: &[f64], velocity: &[f64]) -> Result<(), &'static str> {
+        if position.len() != self.links() { return Err("setpoint position has wrong length"); }
+        self.setpoint.clone_from_slice(position);
+        if velocity.len() == self.links() { self.setpoint_velocity.clone_from_slice(velocity); } else { self.setpoint_velocity.fill(0.0); }
+        Ok(())
+    }
+    pub fn advance(&mut self) {
+        if self.paused { return; }
+        let dt = self.timestep;
+        self.effort = self.pid.effort(&self.setpoint, &self.setpoint_velocity, &self.position, &self.velocity, dt);
+        let params = self.params.clone(); let effort = self.effort.clone(); let n = self.links();
+        let initial: Vec<State> = (0..n).map(|i| State { position: self.position[i], velocity: self.velocity[i] }).collect();
+        // `step` is scalar; use a vector acceleration closure by integrating all
+        // joints together inside the RK stages represented by the chosen method.
+        // The methods below retain joint coupling for every acceleration solve.
+        let next = integrate_vector(self.integrator, self.time, &initial, dt, |t, states| {
+            let q: Vec<f64> = states.iter().map(|s| s.position).collect();
+            let qdot: Vec<f64> = states.iter().map(|s| s.velocity).collect();
+            acceleration(&params, &q, &qdot, &effort, t)
+        });
+        for (i, state) in next.into_iter().enumerate() { self.position[i] = state.position; self.velocity[i] = state.velocity; }
+        self.time += dt;
+    }
+}
+
+fn integrate_vector<F>(method: Integrator, time: f64, state: &[State], dt: f64, acceleration: F) -> Vec<State>
+where F: Fn(f64, &[State]) -> Vec<f64> {
+    let combine = |base: &[State], velocity_scale: f64, accel: &[f64], accel_scale: f64| -> Vec<State> {
+        base.iter().enumerate().map(|(i, s)| State { position: s.position + s.velocity * velocity_scale, velocity: s.velocity + accel[i] * accel_scale }).collect()
+    };
+    match method {
+        Integrator::Euler => { let a = acceleration(time, state); combine(state, dt, &a, dt) }
+        Integrator::Midpoint => { let a0 = acceleration(time, state); let mid = combine(state, dt*0.5, &a0, dt*0.5); let am = acceleration(time+dt*0.5, &mid); combine(state, dt, &am, dt) }
+        Integrator::Verlet => { let a0 = acceleration(time, state); let predicted = state.iter().enumerate().map(|(i,s)| State { position:s.position+s.velocity*dt+0.5*a0[i]*dt*dt, velocity:s.velocity+a0[i]*dt }).collect::<Vec<_>>(); let a1 = acceleration(time+dt, &predicted); state.iter().enumerate().map(|(i,s)| State { position: predicted[i].position, velocity:s.velocity+0.5*(a0[i]+a1[i])*dt }).collect() }
+        Integrator::Rk4 => { let a1=acceleration(time,state); let s2=combine(state,dt*0.5,&a1,dt*0.5); let a2=acceleration(time+dt*0.5,&s2); let s3=combine(state,dt*0.5,&a2,dt*0.5); let a3=acceleration(time+dt*0.5,&s3); let s4=combine(state,dt,&a3,dt); let a4=acceleration(time+dt,&s4); state.iter().enumerate().map(|(i,s)| State { position:s.position+dt*(s.velocity+2.0*s2[i].velocity+2.0*s3[i].velocity+s4[i].velocity)/6.0, velocity:s.velocity+dt*(a1[i]+2.0*a2[i]+2.0*a3[i]+a4[i])/6.0 }).collect() }
+    }
+}
+
+/// Lagrangian forward dynamics. The mass matrix is assembled from each rod's
+/// centre-of-mass Jacobian; its configuration derivatives use a small central
+/// difference solely to form the Christoffel term for these 2-3 DOF systems.
+pub fn acceleration(params: &Parameters, q: &[f64], qdot: &[f64], effort: &[f64], _: f64) -> Vec<f64> {
+    let mass = mass_matrix(params, q); let coriolis = coriolis(params, q, qdot); let gravity = gravity_load(params, q);
+    let rhs: Vec<f64> = (0..q.len()).map(|i| effort[i] - coriolis[i] - gravity[i]).collect(); solve(mass, rhs).unwrap_or_else(|| vec![0.0; q.len()])
+}
+
+fn mass_matrix(params: &Parameters, q: &[f64]) -> Vec<Vec<f64>> {
+    let n=q.len(); let mut mass=vec![vec![0.0;n];n]; let phi=absolute_angles(q);
+    for link in 0..n { let mut jac=vec![(0.0,0.0);n]; for joint in 0..=link { for segment in joint..=link { let scale=if segment==link {0.5*params.lengths[segment]} else {params.lengths[segment]}; jac[joint].0-=scale*phi[segment].sin(); jac[joint].1+=scale*phi[segment].cos(); } }
+        let inertia=params.masses[link]*params.lengths[link]*params.lengths[link]/12.0;
+        for row in 0..=link { for col in 0..=link { mass[row][col]+=params.masses[link]*(jac[row].0*jac[col].0+jac[row].1*jac[col].1)+inertia; } }
+    } mass
+}
+fn gravity_load(params:&Parameters,q:&[f64])->Vec<f64>{ let n=q.len(); let phi=absolute_angles(q); (0..n).map(|joint| (joint..n).map(|link| { let downstream: f64=(joint..=link).map(|segment| if segment==link {0.5*params.lengths[segment]} else {params.lengths[segment]}).zip(phi[joint..=link].iter()).map(|(l,a)|l*a.cos()).sum(); params.masses[link]*params.gravity*downstream }).sum()).collect() }
+fn coriolis(params: &Parameters, q: &[f64], qdot: &[f64]) -> Vec<f64> {
+    let n = q.len();
+    let h = 1e-6;
+    let mut derivative = vec![vec![vec![0.0; n]; n]; n];
+    for axis in 0..n {
+        let mut plus = q.to_vec();
+        let mut minus = q.to_vec();
+        plus[axis] += h;
+        minus[axis] -= h;
+        let upper = mass_matrix(params, &plus);
+        let lower = mass_matrix(params, &minus);
+        for row in 0..n {
+            for column in 0..n {
+                derivative[axis][row][column] = (upper[row][column] - lower[row][column]) / (2.0 * h);
+            }
+        }
+    }
+    let mut result = vec![0.0; n];
+    for i in 0..n {
+        for j in 0..n {
+            for k in 0..n {
+                let christoffel = 0.5 * (derivative[k][i][j] + derivative[j][i][k] - derivative[i][j][k]);
+                result[i] += christoffel * qdot[j] * qdot[k];
+            }
+        }
+    }
+    result
+}
+fn absolute_angles(q:&[f64])->Vec<f64>{let mut running=0.0;q.iter().map(|angle|{running+=angle;running}).collect()}
+fn solve(mut a:Vec<Vec<f64>>,mut b:Vec<f64>)->Option<Vec<f64>>{let n=b.len();for column in 0..n{let pivot=(column..n).max_by(|&x,&y|a[x][column].abs().partial_cmp(&a[y][column].abs()).unwrap())?;if a[pivot][column].abs()<1e-12{return None;}a.swap(column,pivot);b.swap(column,pivot);let scale=a[column][column];for j in column..n{a[column][j]/=scale;}b[column]/=scale;for row in 0..n{if row!=column{let f=a[row][column];for j in column..n{a[row][j]-=f*a[column][j];}b[row]-=f*b[column];}}}Some(b)}
+
+#[cfg(test)] mod tests { use super::*;
+    #[test] fn gravity_accelerates_a_horizontal_unpowered_arm(){let arm=Arm::new(2);let a=acceleration(&arm.params,&[0.0,0.0],&[0.0,0.0],&[0.0,0.0],0.0);assert!(a[0].abs()>1e-6||a[1].abs()>1e-6);}
+    #[test] fn pause_and_reset_have_documented_state_semantics(){let mut arm=Arm::new(2);arm.position[0]=1.0;arm.velocity[0]=2.0;arm.time=3.0;arm.paused=true;arm.advance();assert_eq!(arm.time,3.0);arm.reset();assert_eq!(arm.time,0.0);assert_eq!(arm.position,vec![0.0,0.0]);assert_eq!(arm.velocity,vec![0.0,0.0]);}
+    #[test] fn enabling_pid_clears_its_integral(){let mut arm=Arm::new(2);arm.pid.enabled=true;let _=arm.pid.effort(&[1.0,1.0],&[0.0,0.0],&[0.0,0.0],&[0.0,0.0],1.0);arm.pid.enabled=false;arm.pid.set_enabled(true);assert_eq!(arm.pid.integral,vec![0.0,0.0]);}
+}

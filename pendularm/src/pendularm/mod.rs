@@ -1,0 +1,6 @@
+//! Pendularm's domain modules. These deliberately do not depend on the
+//! rosbridge implementation, so the physics and numerical code stays testable.
+
+pub mod integration;
+pub mod integration_service;
+pub mod arm;

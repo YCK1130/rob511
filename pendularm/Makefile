@@ -6,7 +6,7 @@ build:
 	$(CARGO) build --release --locked --offline
 
 run: build
-	exec ./target/release/rosbridge_server
+	./target/release/rosbridge_server & broker_pid=$$!; trap 'kill $$broker_pid' EXIT INT TERM; ./target/release/arm_sim_node; node_status=$$?; kill $$broker_pid; exit $$node_status
 
 astar: build
 	exec ./target/release/astar_node

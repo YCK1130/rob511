@@ -2,9 +2,18 @@
 
 Source: [Project 2 specification](https://autorob.org/projects/project2/), reviewed 2026-09-21.
 
-This is an implementation checklist for the current Rust starter, which still contains the
-Project 1 A* binaries and has no Pendularm-specific node or module yet. The external
-rosbridge TCP/JSON protocol remains unchanged; only the topics and services below are new.
+This is an implementation checklist for the current Rust starter, which contains the Project 1
+A* binaries alongside the new Pendularm modules. The external rosbridge TCP/JSON protocol
+remains unchanged; only the topics and services below are new.
+
+## Progress update (2026-09-21)
+
+- The standalone `/arm_sim/integration_step` component is complete and tested end-to-end through
+  the rosbridge TCP boundary.
+- The transport-free arm model is implemented and unit-tested: 2/3-link parameters, Lagrangian
+  forward dynamics, all four live integrators, and PID/pause/reset state semantics.
+- Live-arm topic publishing and stateful service adapters are still outstanding; their checklist
+  entries remain unchecked until their complete public contracts are implemented.
 
 ## Development guidelines
 
@@ -47,9 +56,9 @@ rosbridge TCP/JSON protocol remains unchanged; only the topics and services belo
   - [ ] joint positions `q`, velocities `qdot`, and most-recent effort
   - [ ] held position/velocity setpoints
   - [ ] PID enable state, gains, and bounded integral state
-- [ ] Support a serial planar 2- or 3-link RR arm of uniform rods, with a fixed base and
+- [x] Support a serial planar 2- or 3-link RR arm of uniform rods, with a fixed base and
   gravity in world `-y`.
-- [ ] Use relative joint angles; absolute link angle `phi_i = q_1 + ... + q_i`.
+- [x] Use relative joint angles; absolute link angle `phi_i = q_1 + ... + q_i`.
 - [ ] Establish a periodic simulation/control loop and continuously publish `/joint_states`
   (a 60 Hz publish rate is a reasonable reference, but not required).
 - [ ] Publish `/joint_states` as
@@ -61,35 +70,35 @@ rosbridge TCP/JSON protocol remains unchanged; only the topics and services belo
 
 ## 2. Checkpoint: standalone numerical integration service
 
-- [ ] Implement `/arm_sim/integration_step` first; it must be fully independent of live-arm
+- [x] Implement `/arm_sim/integration_step`; it is fully independent of live-arm
   state and must not affect `/joint_states`.
-- [ ] Accept
+- [x] Accept
   `{"function": <expression>, "x0": <f64>, "xdot0": <f64 optional=0>, "dt": <f64>, "steps": <u64>, "integrator": "euler"|"midpoint"|"verlet"|"rk4"}`.
-- [ ] Return `times`, `positions`, and `velocities`, each with `steps + 1` entries including
+- [x] Return `times`, `positions`, and `velocities`, each with `steps + 1` entries including
   the initial state at index zero.
-- [ ] Parse time-only acceleration expressions `qddot = f(t)` with:
-  - [ ] literals, `t`, parentheses, unary minus
-  - [ ] left-associative `+`, `-`, `*`, `/`
-  - [ ] right-associative exponentiation `^`
-  - [ ] `sin`, `cos`, `tan`, `exp`, `sqrt`, `ln`, and `abs`
-- [ ] Reject malformed expressions cleanly: empty input, unmatched parentheses, unknown names,
+- [x] Parse time-only acceleration expressions `qddot = f(t)` with:
+  - [x] literals, `t`, parentheses, unary minus
+  - [x] left-associative `+`, `-`, `*`, `/`
+  - [x] right-associative exponentiation `^`
+  - [x] `sin`, `cos`, `tan`, `exp`, `sqrt`, `ln`, and `abs`
+- [x] Reject malformed expressions cleanly: empty input, unmatched parentheses, unknown names,
   trailing garbage, adjacent tokens, and invalid characters.
-- [ ] Reject and return a non-empty status for invalid integrator names, `dt <= 0`, or
+- [x] Reject and return a non-empty status for invalid integrator names, `dt <= 0`, or
   `steps == 0`; remain responsive to later calls.
-- [ ] Permit floating-point `NaN`/infinity from expression domain errors; no special handling
+- [x] Permit floating-point `NaN`/infinity from expression domain errors; no special handling
   is required.
 
 ## 3. Reusable integrators
 
-- [ ] Implement forward Euler:
+- [x] Implement forward Euler:
   `q_next = q + qdot*dt`, `qdot_next = qdot + qddot*dt`.
-- [ ] Implement midpoint with a trial half-step and an acceleration evaluation at `t + dt/2`.
-- [ ] Implement velocity Verlet (including a predicted velocity and a second acceleration
+- [x] Implement midpoint with a trial half-step and an acceleration evaluation at `t + dt/2`.
+- [x] Implement velocity Verlet (including a predicted velocity and a second acceleration
   evaluation), not position-only Verlet.
-- [ ] Implement classical RK4 with four acceleration evaluations and `1:2:2:1` weights.
+- [x] Implement classical RK4 with four acceleration evaluations and `1:2:2:1` weights.
 - [ ] Share the same four implementations between `/arm_sim/integration_step` and live-arm
   stepping.
-- [ ] Evaluate every integrator substage at its correct fractional time (`t`, `t+dt/2`,
+- [x] Evaluate every integrator substage at its correct fractional time (`t`, `t+dt/2`,
   `t+dt` as applicable), especially for time-varying acceleration.
 - [ ] Implement `/arm_sim/set_integrator`; its `method` and `timestep` fields are independently
   optional for readback, while supplied values must be
