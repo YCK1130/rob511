@@ -3,7 +3,7 @@
 //! The model owns no sockets or JSON.  It is consequently suitable for both
 //! deterministic unit tests and the real-time arm-simulation node.
 
-use crate::pendularm::integration::{Integrator, State};
+use crate::pendularm::integration::{self, Integrator, State};
 
 const INTEGRAL_LIMIT: f64 = 20.0;
 
@@ -98,6 +98,19 @@ impl Arm {
         else if !valid_lengths { Err("lengths must be positive arrays with one value per joint") }
         else { Ok(()) }
     }
+    /// Applies `method` and `timestep` independently, exactly like
+    /// [`Arm::set_parameters`]: a rejected field is left unchanged while any
+    /// other, valid field in the same request still applies.
+    pub fn set_integrator(&mut self, method: Option<&str>, timestep: Option<f64>) -> Result<(), &'static str> {
+        let parsed_method = method.map(Integrator::parse);
+        let valid_method = parsed_method.as_ref().map(Option::is_some).unwrap_or(true);
+        let valid_timestep = timestep.map(|value| value.is_finite() && value > 0.0).unwrap_or(true);
+        if valid_method { if let Some(Some(value)) = parsed_method { self.integrator = value; } }
+        if valid_timestep { if let Some(value) = timestep { self.timestep = value; } }
+        if !valid_method { Err("unknown integrator method") }
+        else if !valid_timestep { Err("timestep must be positive") }
+        else { Ok(()) }
+    }
     pub fn set_setpoint(&mut self, position: &[f64], velocity: &[f64]) -> Result<(), &'static str> {
         if position.len() != self.links() { return Err("setpoint position has wrong length"); }
         self.setpoint.clone_from_slice(position);
@@ -110,29 +123,16 @@ impl Arm {
         self.effort = self.pid.effort(&self.setpoint, &self.setpoint_velocity, &self.position, &self.velocity, dt);
         let params = self.params.clone(); let effort = self.effort.clone(); let n = self.links();
         let initial: Vec<State> = (0..n).map(|i| State { position: self.position[i], velocity: self.velocity[i] }).collect();
-        // `step` is scalar; use a vector acceleration closure by integrating all
-        // joints together inside the RK stages represented by the chosen method.
-        // The methods below retain joint coupling for every acceleration solve.
-        let next = integrate_vector(self.integrator, self.time, &initial, dt, |t, states| {
+        // Every joint is integrated together inside each substage (see
+        // `integration::step_n`), so coupling from a non-diagonal mass matrix
+        // is preserved exactly as it is for a single DOF.
+        let next = integration::step_n(self.integrator, self.time, &initial, dt, |t, states| {
             let q: Vec<f64> = states.iter().map(|s| s.position).collect();
             let qdot: Vec<f64> = states.iter().map(|s| s.velocity).collect();
             acceleration(&params, &q, &qdot, &effort, t)
         });
         for (i, state) in next.into_iter().enumerate() { self.position[i] = state.position; self.velocity[i] = state.velocity; }
         self.time += dt;
-    }
-}
-
-fn integrate_vector<F>(method: Integrator, time: f64, state: &[State], dt: f64, acceleration: F) -> Vec<State>
-where F: Fn(f64, &[State]) -> Vec<f64> {
-    let combine = |base: &[State], velocity_scale: f64, accel: &[f64], accel_scale: f64| -> Vec<State> {
-        base.iter().enumerate().map(|(i, s)| State { position: s.position + s.velocity * velocity_scale, velocity: s.velocity + accel[i] * accel_scale }).collect()
-    };
-    match method {
-        Integrator::Euler => { let a = acceleration(time, state); combine(state, dt, &a, dt) }
-        Integrator::Midpoint => { let a0 = acceleration(time, state); let mid = combine(state, dt*0.5, &a0, dt*0.5); let am = acceleration(time+dt*0.5, &mid); combine(state, dt, &am, dt) }
-        Integrator::Verlet => { let a0 = acceleration(time, state); let predicted = state.iter().enumerate().map(|(i,s)| State { position:s.position+s.velocity*dt+0.5*a0[i]*dt*dt, velocity:s.velocity+a0[i]*dt }).collect::<Vec<_>>(); let a1 = acceleration(time+dt, &predicted); state.iter().enumerate().map(|(i,s)| State { position: predicted[i].position, velocity:s.velocity+0.5*(a0[i]+a1[i])*dt }).collect() }
-        Integrator::Rk4 => { let a1=acceleration(time,state); let s2=combine(state,dt*0.5,&a1,dt*0.5); let a2=acceleration(time+dt*0.5,&s2); let s3=combine(state,dt*0.5,&a2,dt*0.5); let a3=acceleration(time+dt*0.5,&s3); let s4=combine(state,dt,&a3,dt); let a4=acceleration(time+dt,&s4); state.iter().enumerate().map(|(i,s)| State { position:s.position+dt*(s.velocity+2.0*s2[i].velocity+2.0*s3[i].velocity+s4[i].velocity)/6.0, velocity:s.velocity+dt*(a1[i]+2.0*a2[i]+2.0*a3[i]+a4[i])/6.0 }).collect() }
     }
 }
 
@@ -188,4 +188,7 @@ fn solve(mut a:Vec<Vec<f64>>,mut b:Vec<f64>)->Option<Vec<f64>>{let n=b.len();for
     #[test] fn pause_and_reset_have_documented_state_semantics(){let mut arm=Arm::new(2);arm.position[0]=1.0;arm.velocity[0]=2.0;arm.time=3.0;arm.paused=true;arm.advance();assert_eq!(arm.time,3.0);arm.reset();assert_eq!(arm.time,0.0);assert_eq!(arm.position,vec![0.0,0.0]);assert_eq!(arm.velocity,vec![0.0,0.0]);}
     #[test] fn enabling_pid_clears_its_integral(){let mut arm=Arm::new(2);arm.pid.enabled=true;let _=arm.pid.effort(&[1.0,1.0],&[0.0,0.0],&[0.0,0.0],&[0.0,0.0],1.0);arm.pid.enabled=false;arm.pid.set_enabled(true);assert_eq!(arm.pid.integral,vec![0.0,0.0]);}
     #[test] fn invalid_parameters_do_not_overwrite_valid_or_existing_values(){let mut arm=Arm::new(2);let result=arm.set_parameters(Some(4.0),Some(vec![2.0,3.0]),Some(vec![1.0]));assert!(result.is_err());assert_eq!(arm.params.gravity,4.0);assert_eq!(arm.params.masses,vec![2.0,3.0]);assert_eq!(arm.params.lengths,vec![1.0,1.0]);}
+    #[test] fn set_integrator_applies_valid_fields_and_rejects_invalid_ones_independently(){let mut arm=Arm::new(2);assert!(arm.set_integrator(Some("midpoint"),Some(0.01)).is_ok());assert_eq!(arm.integrator,Integrator::Midpoint);assert_eq!(arm.timestep,0.01);let result=arm.set_integrator(Some("bogus"),Some(0.02));assert!(result.is_err());assert_eq!(arm.integrator,Integrator::Midpoint,"an unknown method must not change the current one");assert_eq!(arm.timestep,0.02,"a valid timestep in the same request must still apply");let result=arm.set_integrator(Some("rk4"),Some(-1.0));assert!(result.is_err());assert_eq!(arm.integrator,Integrator::Rk4,"a valid method in the same request must still apply");assert_eq!(arm.timestep,0.02,"a non-positive timestep must not change the current one");}
+    #[test] fn effort_equal_to_gravity_load_yields_zero_acceleration_at_rest(){let arm=Arm::new(2);let q=vec![-std::f64::consts::FRAC_PI_2,0.0];let g=gravity_load(&arm.params,&q);let a=acceleration(&arm.params,&q,&[0.0,0.0],&g,0.0);assert!(a.iter().all(|x|x.abs()<1e-9),"{a:?}");}
+    #[test] fn one_joints_motion_couples_into_every_other_joint_for_2_and_3_links(){for links in [2,3]{let arm=Arm::new(links);let q=vec![0.3;links];let mut qdot=vec![0.0;links];qdot[0]=2.0;let c=coriolis(&arm.params,&q,&qdot);assert!(c.iter().skip(1).any(|x|x.abs()>1e-9),"{links}-link arm: {c:?}");}}
 }

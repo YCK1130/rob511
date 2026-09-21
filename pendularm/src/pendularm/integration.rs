@@ -40,56 +40,88 @@ pub struct State {
 }
 
 /// Advances `qddot = acceleration(t, q, qdot)` by one positive timestep.
+///
+/// This is a thin single-DOF wrapper around [`step_n`], so the checkpoint
+/// service and the (possibly coupled, multi-joint) live arm always take the
+/// same four substage computations.
 pub fn step<F>(method: Integrator, time: f64, state: State, dt: f64, acceleration: F) -> State
 where
     F: Fn(f64, f64, f64) -> f64,
 {
+    step_n(method, time, std::slice::from_ref(&state), dt, |t, states| {
+        vec![acceleration(t, states[0].position, states[0].velocity)]
+    })[0]
+}
+
+/// Advances a vector of coupled second-order states,
+/// `qddot = acceleration(t, q, qdot)`, by one positive timestep. `state` and
+/// the vector `acceleration` returns must have the same length.
+///
+/// Every substage combines all DOFs together before the next acceleration
+/// evaluation, so joint coupling (a non-diagonal mass matrix) is preserved
+/// exactly as it would be for a single DOF.
+pub fn step_n<F>(method: Integrator, time: f64, state: &[State], dt: f64, acceleration: F) -> Vec<State>
+where
+    F: Fn(f64, &[State]) -> Vec<f64>,
+{
+    let combine = |base: &[State], velocity_scale: f64, accel: &[f64], accel_scale: f64| -> Vec<State> {
+        base.iter()
+            .zip(accel)
+            .map(|(s, a)| State {
+                position: s.position + s.velocity * velocity_scale,
+                velocity: s.velocity + a * accel_scale,
+            })
+            .collect()
+    };
     match method {
         Integrator::Euler => {
-            let a = acceleration(time, state.position, state.velocity);
-            State {
-                position: state.position + state.velocity * dt,
-                velocity: state.velocity + a * dt,
-            }
+            let a = acceleration(time, state);
+            combine(state, dt, &a, dt)
         }
         Integrator::Midpoint => {
-            let a0 = acceleration(time, state.position, state.velocity);
-            let mid = State {
-                position: state.position + state.velocity * dt * 0.5,
-                velocity: state.velocity + a0 * dt * 0.5,
-            };
-            let amid = acceleration(time + dt * 0.5, mid.position, mid.velocity);
-            State {
-                position: state.position + mid.velocity * dt,
-                velocity: state.velocity + amid * dt,
-            }
+            let a0 = acceleration(time, state);
+            let mid = combine(state, dt * 0.5, &a0, dt * 0.5);
+            let amid = acceleration(time + dt * 0.5, &mid);
+            combine(state, dt, &amid, dt)
         }
         Integrator::Verlet => {
-            let a0 = acceleration(time, state.position, state.velocity);
-            let position = state.position + state.velocity * dt + 0.5 * a0 * dt * dt;
-            let predicted_velocity = state.velocity + a0 * dt;
-            let a1 = acceleration(time + dt, position, predicted_velocity);
-            State {
-                position,
-                velocity: state.velocity + 0.5 * (a0 + a1) * dt,
-            }
+            let a0 = acceleration(time, state);
+            let predicted: Vec<State> = state
+                .iter()
+                .zip(&a0)
+                .map(|(s, a)| State {
+                    position: s.position + s.velocity * dt + 0.5 * a * dt * dt,
+                    velocity: s.velocity + a * dt,
+                })
+                .collect();
+            let a1 = acceleration(time + dt, &predicted);
+            state
+                .iter()
+                .zip(a0.iter().zip(&a1))
+                .zip(&predicted)
+                .map(|((s, (a0, a1)), p)| State {
+                    position: p.position,
+                    velocity: s.velocity + 0.5 * (a0 + a1) * dt,
+                })
+                .collect()
         }
         Integrator::Rk4 => {
-            // Treat (position, velocity) as a first-order two-vector.
-            let a1 = acceleration(time, state.position, state.velocity);
-            let p2 = state.position + state.velocity * dt * 0.5;
-            let v2 = state.velocity + a1 * dt * 0.5;
-            let a2 = acceleration(time + dt * 0.5, p2, v2);
-            let p3 = state.position + v2 * dt * 0.5;
-            let v3 = state.velocity + a2 * dt * 0.5;
-            let a3 = acceleration(time + dt * 0.5, p3, v3);
-            let p4 = state.position + v3 * dt;
-            let v4 = state.velocity + a3 * dt;
-            let a4 = acceleration(time + dt, p4, v4);
-            State {
-                position: state.position + dt * (state.velocity + 2.0 * v2 + 2.0 * v3 + v4) / 6.0,
-                velocity: state.velocity + dt * (a1 + 2.0 * a2 + 2.0 * a3 + a4) / 6.0,
-            }
+            let a1 = acceleration(time, state);
+            let s2 = combine(state, dt * 0.5, &a1, dt * 0.5);
+            let a2 = acceleration(time + dt * 0.5, &s2);
+            let s3 = combine(state, dt * 0.5, &a2, dt * 0.5);
+            let a3 = acceleration(time + dt * 0.5, &s3);
+            let s4 = combine(state, dt, &a3, dt);
+            let a4 = acceleration(time + dt, &s4);
+            state
+                .iter()
+                .enumerate()
+                .map(|(i, s)| State {
+                    position: s.position
+                        + dt * (s.velocity + 2.0 * s2[i].velocity + 2.0 * s3[i].velocity + s4[i].velocity) / 6.0,
+                    velocity: s.velocity + dt * (a1[i] + 2.0 * a2[i] + 2.0 * a3[i] + a4[i]) / 6.0,
+                })
+                .collect()
         }
     }
 }
