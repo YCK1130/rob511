@@ -1,5 +1,5 @@
-use astar_project::broker::Broker;
-use astar_project::server::serve;
+use pendularm::broker::Broker;
+use pendularm::server::serve;
 use std::net::TcpListener;
 use std::sync::Arc;
 
