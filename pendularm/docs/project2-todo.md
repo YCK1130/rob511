@@ -168,18 +168,20 @@ must still echo the current post-request state.
 
 ## 7. Closed-form inverse kinematics
 
-- [ ] Add an `ik` node/service implementing `/ik/solve`:
+- [x] Add an `ik` node/service implementing `/ik/solve`:
   `{"x": <m>, "y": <m>, "phi": <rad optional>} -> {"positions": [n values]}`.
-- [ ] Use closed-form geometry: Law of Cosines for the 2-link subproblem and wrist decoupling
+- [x] Use closed-form geometry: Law of Cosines for the 2-link subproblem and wrist decoupling
   for 3-link orientation; do not use iterative/Jacobian IK.
-- [ ] Calculate forward kinematics consistently:
+- [x] Calculate forward kinematics consistently:
   `x = sum(l_i*cos(phi_i))`, `y = sum(l_i*sin(phi_i))`.
-- [ ] Ignore `phi` for 2 links; use it as the end-effector absolute orientation for 3 links.
-- [ ] Fetch current link lengths on every solve—do not cache parameters.
-- [ ] Cleanly reject missing/non-numeric `x` or `y`, over-extended targets, 2-link targets
+- [x] Ignore `phi` for 2 links; use it as the end-effector absolute orientation for 3 links.
+  (When `phi` is omitted for 3 links, it defaults to `0.0` — the spec marks the field optional
+  without describing the omitted-for-3-link case, and this is the documented interpretation.)
+- [x] Fetch current link lengths on every solve—do not cache parameters.
+- [x] Cleanly reject missing/non-numeric `x` or `y`, over-extended targets, 2-link targets
   inside `abs(l1-l2)`, and 3-link wrist targets outside the first two links' reach.
-- [ ] Treat exact reach boundaries as reachable despite floating-point rounding.
-- [ ] Accept either elbow configuration as long as FK round-trips to the requested pose.
+- [x] Treat exact reach boundaries as reachable despite floating-point rounding.
+- [x] Accept either elbow configuration as long as FK round-trips to the requested pose.
 
 ## 8. IK action node
 

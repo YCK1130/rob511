@@ -5,3 +5,5 @@ pub mod integration;
 pub mod integration_service;
 pub mod arm;
 pub mod arm_service;
+pub mod ik;
+pub mod ik_service;

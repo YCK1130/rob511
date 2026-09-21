@@ -6,7 +6,7 @@
 use pendularm::json::Json;
 use pendularm::nodes::client::NodeClient;
 use pendularm::pendularm::arm::Arm;
-use pendularm::pendularm::{arm_service, integration_service};
+use pendularm::pendularm::{arm_service, ik_service, integration_service};
 use std::io::Write;
 use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
@@ -33,6 +33,7 @@ fn main() {
 
     let client = NodeClient::connect(ADDR, "arm_sim", Duration::from_secs(3), Duration::from_secs(5));
     client.advertise_service("/arm_sim/integration_step", "pendularm/IntegrationStep");
+    client.advertise_service("/ik/solve", "pendularm/IkSolve");
     for service in ARM_CONTROL_SERVICES {
         client.advertise_service(service, "pendularm/ArmControl");
     }
@@ -97,6 +98,8 @@ fn handle_service_call(client: &NodeClient, arm: &Arc<Mutex<Arm>>, message: &Jso
     let args = message.get("args").cloned().unwrap_or(Json::Object(vec![]));
     let response = if service == "/arm_sim/integration_step" {
         Some(integration_service::handle(&args))
+    } else if service == "/ik/solve" {
+        Some(ik_service::handle(&arm.lock().unwrap(), &args))
     } else {
         arm_service::handle(&mut arm.lock().unwrap(), service, &args)
     };

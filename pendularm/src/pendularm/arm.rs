@@ -188,7 +188,9 @@ fn coriolis(params: &Parameters, q: &[f64], qdot: &[f64]) -> Vec<f64> {
     }
     result
 }
-fn absolute_angles(q:&[f64])->Vec<f64>{let mut running=0.0;q.iter().map(|angle|{running+=angle;running}).collect()}
+/// `phi_i = q_1 + ... + q_i`, the absolute link-angle convention shared with
+/// `ik::forward_kinematics`.
+pub(crate) fn absolute_angles(q:&[f64])->Vec<f64>{let mut running=0.0;q.iter().map(|angle|{running+=angle;running}).collect()}
 fn solve(mut a:Vec<Vec<f64>>,mut b:Vec<f64>)->Option<Vec<f64>>{let n=b.len();for column in 0..n{let pivot=(column..n).max_by(|&x,&y|a[x][column].abs().partial_cmp(&a[y][column].abs()).unwrap())?;if a[pivot][column].abs()<1e-12{return None;}a.swap(column,pivot);b.swap(column,pivot);let scale=a[column][column];for j in column..n{a[column][j]/=scale;}b[column]/=scale;for row in 0..n{if row!=column{let f=a[row][column];for j in column..n{a[row][j]-=f*a[column][j];}b[row]-=f*b[column];}}}Some(b)}
 
 #[cfg(test)] mod tests { use super::*;
