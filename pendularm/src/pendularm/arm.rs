@@ -76,12 +76,20 @@ impl Arm {
         self.position.fill(0.0); self.velocity.fill(0.0); self.effort.fill(0.0);
         self.setpoint.fill(0.0); self.setpoint_velocity.fill(0.0); self.pid.reset(); self.time = 0.0;
     }
+    /// Applies `kp`, `ki`, and `kd` independently, like [`Arm::set_parameters`]:
+    /// a rejected array is left unchanged while any other, valid array in the
+    /// same request still applies. Gain changes never touch the PID
+    /// integral, unlike [`Pid::set_enabled`].
     pub fn set_gains(&mut self, kp: Option<Vec<f64>>, ki: Option<Vec<f64>>, kd: Option<Vec<f64>>) -> Result<(), &'static str> {
-        for gains in [&kp, &ki, &kd].into_iter().flatten() {
-            if gains.len() != self.links() || gains.iter().any(|x| !x.is_finite() || *x < 0.0) { return Err("gains must be non-negative arrays with one value per joint"); }
-        }
-        if let Some(value) = kp { self.pid.kp = value; } if let Some(value) = ki { self.pid.ki = value; } if let Some(value) = kd { self.pid.kd = value; }
-        Ok(())
+        let is_valid = |gains: &Option<Vec<f64>>| gains.as_ref().map(|values| values.len() == self.links() && values.iter().all(|x| x.is_finite() && *x >= 0.0)).unwrap_or(true);
+        let (valid_kp, valid_ki, valid_kd) = (is_valid(&kp), is_valid(&ki), is_valid(&kd));
+        if valid_kp { if let Some(value) = kp { self.pid.kp = value; } }
+        if valid_ki { if let Some(value) = ki { self.pid.ki = value; } }
+        if valid_kd { if let Some(value) = kd { self.pid.kd = value; } }
+        if !valid_kp { Err("kp must be a non-negative array with one value per joint") }
+        else if !valid_ki { Err("ki must be a non-negative array with one value per joint") }
+        else if !valid_kd { Err("kd must be a non-negative array with one value per joint") }
+        else { Ok(()) }
     }
     /// Applies every valid optional parameter independently. Invalid fields are
     /// left untouched; the caller can return this error while still reporting
