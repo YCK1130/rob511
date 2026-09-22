@@ -6,7 +6,7 @@
 
 use crate::json::Json;
 use crate::pendularm::arm::Arm;
-use crate::pendularm::ik_action::{Feedback, GoalResult, IkAction, Outcome, Target};
+use crate::pendularm::ik_action::{Feedback, GoalResult, IkAction, Outcome, SendGoalOutcome, Target};
 use crate::pendularm::integration_service::Response;
 
 /// A service response plus the topic messages it must also publish. `tick`
@@ -18,7 +18,7 @@ pub struct ServiceOutcome {
     pub publishes: Vec<(&'static str, Json)>,
 }
 
-fn failure(message: impl Into<String>) -> ServiceOutcome {
+pub fn failure(message: impl Into<String>) -> ServiceOutcome {
     ServiceOutcome { response: Response { result: false, status: message.into(), values: Json::Object(vec![]) }, publishes: vec![] }
 }
 
@@ -29,7 +29,7 @@ fn number(args: &Json, field: &str) -> Result<f64, String> {
         .ok_or_else(|| format!("'{}' must be a finite number", field))
 }
 
-fn optional_number(args: &Json, field: &str) -> Result<Option<f64>, String> {
+pub fn optional_number(args: &Json, field: &str) -> Result<Option<f64>, String> {
     match args.get(field) {
         None => Ok(None),
         Some(_) => number(args, field).map(Some),
@@ -63,7 +63,7 @@ pub fn feedback_message(feedback: &Feedback) -> Json {
     ])
 }
 
-fn joint_trajectory_message(positions: &[f64]) -> Json {
+pub fn joint_trajectory_message(positions: &[f64]) -> Json {
     Json::obj(vec![
         ("header", Json::obj(vec![("stamp", Json::obj(vec![("sec", Json::Number(0.0)), ("nanosec", Json::Number(0.0))])), ("frame_id", Json::String(String::new()))])),
         (
@@ -78,6 +78,22 @@ fn joint_trajectory_message(positions: &[f64]) -> Json {
     ])
 }
 
+/// Applies a freshly submitted goal's target to `Arm` and returns the wire
+/// messages it must publish: an immediate `/joint_trajectory`, plus an
+/// `/ik_action/result` for any goal it preempted. Shared by `handle_send_goal`
+/// and `ik_trial_service`, so a trial-submitted target gets exactly the same
+/// treatment as one from a direct `/ik_action/send_goal` call -- the trial
+/// harness itself never builds either message.
+pub fn apply_send_goal_outcome(arm: &mut Arm, outcome: &SendGoalOutcome) -> Vec<(&'static str, Json)> {
+    let zero_velocity = vec![0.0; outcome.positions.len()];
+    let _ = arm.set_setpoint(&outcome.positions, &zero_velocity);
+    let mut publishes = vec![("/joint_trajectory", joint_trajectory_message(&outcome.positions))];
+    if let Some(preempted) = &outcome.preempted {
+        publishes.push(("/ik_action/result", result_message(preempted)));
+    }
+    publishes
+}
+
 pub fn handle_send_goal(arm: &mut Arm, action: &mut IkAction, args: &Json) -> ServiceOutcome {
     let x = match number(args, "x") { Ok(value) => value, Err(error) => return failure(error) };
     let y = match number(args, "y") { Ok(value) => value, Err(error) => return failure(error) };
@@ -87,16 +103,9 @@ pub fn handle_send_goal(arm: &mut Arm, action: &mut IkAction, args: &Json) -> Se
 
     match action.send_goal(&arm.params.lengths, &arm.position, arm.time, x, y, phi, epsilon, success_hold) {
         Ok(outcome) => {
-            let zero_velocity = vec![0.0; outcome.positions.len()];
-            let _ = arm.set_setpoint(&outcome.positions, &zero_velocity);
-            let mut publishes = vec![("/joint_trajectory", joint_trajectory_message(&outcome.positions))];
-            if let Some(preempted) = &outcome.preempted {
-                publishes.push(("/ik_action/result", result_message(preempted)));
-            }
-            ServiceOutcome {
-                response: Response { result: true, status: String::new(), values: Json::obj(vec![("goal_id", Json::String(outcome.goal_id))]) },
-                publishes,
-            }
+            let goal_id = outcome.goal_id.clone();
+            let publishes = apply_send_goal_outcome(arm, &outcome);
+            ServiceOutcome { response: Response { result: true, status: String::new(), values: Json::obj(vec![("goal_id", Json::String(goal_id))]) }, publishes }
         }
         Err(error) => failure(error),
     }
@@ -111,18 +120,6 @@ pub fn handle_cancel_goal(arm: &Arm, action: &mut IkAction, args: &Json) -> Serv
         },
         Err(error) => failure(error),
     }
-}
-
-/// Called once per control tick; returns the wire messages to publish for
-/// the active goal, if any (feedback, plus a result exactly when it
-/// concludes this tick).
-pub fn tick_messages(arm: &Arm, action: &mut IkAction) -> Vec<(&'static str, Json)> {
-    let Some((feedback, result)) = action.tick(&arm.params.lengths, &arm.position, arm.time) else { return vec![] };
-    let mut messages = vec![("/ik_action/feedback", feedback_message(&feedback))];
-    if let Some(result) = result {
-        messages.push(("/ik_action/result", result_message(&result)));
-    }
-    messages
 }
 
 #[cfg(test)]
@@ -183,19 +180,22 @@ mod tests {
         assert_eq!(outcome.publishes[0].1.get("outcome").unwrap().as_str(), Some("preempted"));
     }
 
+    /// Exercises the same `IkAction::tick` -> `feedback_message`/`result_message`
+    /// path the control loop drives directly (see arm_sim_node.rs), rather
+    /// than through a `ServiceOutcome`, since `tick` isn't triggered by a
+    /// service call.
     #[test]
-    fn tick_publishes_feedback_and_a_reached_result_once() {
+    fn tick_reports_feedback_and_a_reached_result_once() {
         let mut arm = Arm::new(2);
         let mut action = IkAction::new();
         let outcome = handle_send_goal(&mut arm, &mut action, &parse(r#"{"x":1.0,"y":0.0,"epsilon":0.05,"success_hold":0.0}"#).unwrap());
         arm.position = outcome.publishes[0].1.get("points").unwrap().as_array().unwrap()[0].get("positions").unwrap().as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
 
-        let messages = tick_messages(&arm, &mut action);
-        assert_eq!(messages.len(), 2, "reaching within epsilon on the first tick must publish feedback and a result together");
-        assert_eq!(messages[0].0, "/ik_action/feedback");
-        assert_eq!(messages[1].0, "/ik_action/result");
-        assert_eq!(messages[1].1.get("outcome").unwrap().as_str(), Some("reached"));
+        let (feedback, result) = action.tick(&arm.params.lengths, &arm.position, arm.time).expect("an active goal must produce feedback");
+        let _ = feedback_message(&feedback);
+        let result = result.expect("reaching within epsilon on the first tick must conclude the goal");
+        assert_eq!(result_message(&result).get("outcome").unwrap().as_str(), Some("reached"));
 
-        assert!(tick_messages(&arm, &mut action).is_empty(), "a concluded goal must not publish again");
+        assert!(action.tick(&arm.params.lengths, &arm.position, arm.time).is_none(), "a concluded goal must not tick again");
     }
 }

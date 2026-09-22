@@ -1,13 +1,16 @@
 //! The Pendularm live-simulation node: runs the periodic physics/control
 //! loop, publishes `/joint_states`, applies `/joint_trajectory` setpoints,
-//! serves every `/arm_sim/*`, `/pid_controller/*`, `/ik/*`, and
-//! `/ik_action/*` service, and publishes IK-action feedback/results.
+//! serves every `/arm_sim/*`, `/pid_controller/*`, `/ik/*`, `/ik_action/*`,
+//! and `/ik_trial/*` service, and publishes IK-action feedback/results and
+//! the trial harness's periodic status.
 
 use pendularm::json::Json;
 use pendularm::nodes::client::NodeClient;
 use pendularm::pendularm::arm::Arm;
 use pendularm::pendularm::ik_action::IkAction;
-use pendularm::pendularm::{arm_service, ik_action_service, ik_service, integration_service};
+use pendularm::pendularm::ik_trial::IkTrial;
+use pendularm::pendularm::rng::Rng;
+use pendularm::pendularm::{arm_service, ik_action_service, ik_service, ik_trial_service, integration_service};
 use std::io::Write;
 use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
@@ -28,17 +31,21 @@ const ARM_CONTROL_SERVICES: [&str; 6] = [
     "/pid_controller/set_gains",
 ];
 
+const IK_TRIAL_SERVICES: [&str; 3] = ["/ik_trial/start", "/ik_trial/skip", "/ik_trial/stop"];
+
 /// Everything the control loop and the message loop share, behind one lock
-/// so a physics tick and an `/ik_action` update always see a consistent
-/// arm/goal pairing.
+/// so a physics tick and an `/ik_action`/`/ik_trial` update always see a
+/// consistent arm/goal/trial pairing.
 struct SimState {
     arm: Arm,
     ik_action: IkAction,
+    ik_trial: IkTrial,
+    rng: Rng,
 }
 
 fn main() {
     let links = match std::env::var("ARM_SIM_LINKS").as_deref() { Ok("3") => 3, _ => 2 };
-    let state = Arc::new(Mutex::new(SimState { arm: Arm::new(links), ik_action: IkAction::new() }));
+    let state = Arc::new(Mutex::new(SimState { arm: Arm::new(links), ik_action: IkAction::new(), ik_trial: IkTrial::new(), rng: Rng::from_entropy() }));
 
     let client = NodeClient::connect(ADDR, "arm_sim", Duration::from_secs(3), Duration::from_secs(5));
     client.advertise_service("/arm_sim/integration_step", "pendularm/IntegrationStep");
@@ -48,20 +55,25 @@ fn main() {
     for service in ARM_CONTROL_SERVICES {
         client.advertise_service(service, "pendularm/ArmControl");
     }
+    for service in IK_TRIAL_SERVICES {
+        client.advertise_service(service, "pendularm/IkTrialControl");
+    }
     client.advertise_topic("/joint_states", "sensor_msgs/JointState");
     client.advertise_topic("/joint_trajectory", "trajectory_msgs/JointTrajectory");
     client.advertise_topic("/ik_action/feedback", "pendularm/IkActionFeedback");
     client.advertise_topic("/ik_action/result", "pendularm/IkActionResult");
+    client.advertise_topic("/ik_trial/status", "pendularm/IkTrialStatus");
     client.subscribe("/joint_trajectory", "trajectory_msgs/JointTrajectory");
 
     spawn_control_loop(state.clone(), client.writer());
     run_message_loop(client, state);
 }
 
-/// Ticks the arm, publishes `/joint_states`, and updates any active IK
-/// action on its own thread so the physics/publish rate stays steady
-/// regardless of how often service calls or trajectory messages arrive on
-/// the blocking read loop below.
+/// Ticks the arm, publishes `/joint_states`, updates any active IK action
+/// (publishing feedback and, on conclusion, a result), and drives the trial
+/// harness from that same outcome -- all on its own thread so the
+/// physics/publish rate stays steady regardless of how often service calls
+/// or trajectory messages arrive on the blocking read loop below.
 fn spawn_control_loop(state: Arc<Mutex<SimState>>, writer: Arc<Mutex<TcpStream>>) {
     thread::spawn(move || {
         let period = Duration::from_secs_f64(1.0 / CONTROL_HZ);
@@ -72,10 +84,22 @@ fn spawn_control_loop(state: Arc<Mutex<SimState>>, writer: Arc<Mutex<TcpStream>>
                 let mut state = state.lock().unwrap();
                 state.arm.advance();
                 payloads.push(NodeClient::publish_message("/joint_states", &arm_service::joint_states_message(&state.arm, wall_clock_stamp())));
-                let SimState { arm, ik_action } = &mut *state;
-                for (topic, message) in ik_action_service::tick_messages(arm, ik_action) {
-                    payloads.push(NodeClient::publish_message(topic, &message));
+
+                let SimState { arm, ik_action, ik_trial, rng } = &mut *state;
+                let action_outcome = ik_action.tick(&arm.params.lengths, &arm.position, arm.time);
+                if let Some((feedback, result)) = &action_outcome {
+                    payloads.push(NodeClient::publish_message("/ik_action/feedback", &ik_action_service::feedback_message(feedback)));
+                    if let Some(result) = result {
+                        payloads.push(NodeClient::publish_message("/ik_action/result", &ik_action_service::result_message(result)));
+                    }
                 }
+
+                let outcome_ref = action_outcome.as_ref().map(|(feedback, result)| (feedback, result.as_ref()));
+                let (trial_publishes, status) = ik_trial_service::tick(arm, ik_action, ik_trial, rng, outcome_ref);
+                for (topic, payload) in trial_publishes {
+                    payloads.push(NodeClient::publish_message(topic, &payload));
+                }
+                payloads.push(NodeClient::publish_message("/ik_trial/status", &status));
             }
             let mut stream = writer.lock().unwrap();
             for payload in &payloads {
@@ -136,12 +160,24 @@ fn handle_service_call(client: &NodeClient, state: &Arc<Mutex<SimState>>, messag
             return;
         }
         "/ik_action/send_goal" => {
-            let SimState { arm, ik_action } = &mut *state;
+            let SimState { arm, ik_action, .. } = &mut *state;
             Some(ik_action_service::handle_send_goal(arm, ik_action, &args))
         }
         "/ik_action/cancel_goal" => {
-            let SimState { arm, ik_action } = &mut *state;
+            let SimState { arm, ik_action, .. } = &mut *state;
             Some(ik_action_service::handle_cancel_goal(arm, ik_action, &args))
+        }
+        "/ik_trial/start" => {
+            let SimState { arm, ik_action, ik_trial, rng } = &mut *state;
+            Some(ik_trial_service::handle_start(arm, ik_action, ik_trial, rng, &args))
+        }
+        "/ik_trial/skip" => {
+            let SimState { arm, ik_action, ik_trial, rng } = &mut *state;
+            Some(ik_trial_service::handle_skip(arm, ik_action, ik_trial, rng, &args))
+        }
+        "/ik_trial/stop" => {
+            let SimState { arm, ik_action, ik_trial, .. } = &mut *state;
+            Some(ik_trial_service::handle_stop(arm, ik_action, ik_trial, &args))
         }
         _ => None,
     };

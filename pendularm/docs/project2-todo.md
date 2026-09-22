@@ -6,17 +6,38 @@ This is an implementation checklist for the current Rust starter, which contains
 A* binaries alongside the new Pendularm modules. The external rosbridge TCP/JSON protocol
 remains unchanged; only the topics and services below are new.
 
-## Progress update (2026-09-21)
+## Progress update (2026-09-22)
 
-- Sections 0–6 are complete and verified: the crate is renamed to `pendularm`; the live arm ticks
-  on its own 60 Hz thread and publishes `/joint_states` while serving `/joint_trajectory`; every
-  `/arm_sim/*` and `/pid_controller/*` service (including the previously-missing `set_integrator`
-  and `set_gains`) matches the published response shapes; the general n-link Lagrangian dynamics,
-  the four shared integrator substages, and PID convergence/large-timestep behavior all have
-  regression coverage; and the full flow was exercised over the real rosbridge TCP boundary for
-  both `ARM_SIM_LINKS=2` and `=3`.
-- Inverse kinematics (`/ik/solve`), the IK action node, and the IK trial harness (sections 7–9)
-  are next; none of their services exist yet.
+All checklist sections (0–10) are complete and verified. Summary:
+
+- **0–1 (contract/state):** crate renamed to `pendularm`; `ARM_SIM_LINKS` read at startup; `Arm`
+  owns the full live state; a dedicated 60 Hz thread ticks physics and publishes `/joint_states`
+  while `/joint_trajectory` is applied as an immediate held setpoint.
+- **2–3 (integration):** the expression parser/checkpoint service were already complete; the four
+  integrator substages now live in one place (`integration::step_n`), shared by
+  `/arm_sim/integration_step` and live-arm stepping, with `/arm_sim/set_integrator` added.
+- **4 (dynamics):** general n-link mass matrix/Coriolis/gravity-load/forward-dynamics, verified
+  for both 2 and 3 links (gravity-load equilibrium, inter-joint coupling, honest large-timestep
+  behavior).
+- **5–6 (services/PID):** `/arm_sim/set_params`, `/pause`, `/reset`, `/pid_controller/enable`, and
+  the previously-missing `/pid_controller/set_gains` all match the published response shapes
+  (`"paused"`/`"enabled"` keys, independent per-field validation); PID convergence under gravity
+  is regression-tested.
+- **7 (IK):** closed-form 2-link (Law of Cosines) and 3-link (wrist-decoupled) `/ik/solve`, fed
+  fresh link lengths on every call, with FK round-trip fuzz coverage over a grid of targets.
+- **8 (IK action):** `pendularm::ik_action` is a transport-free action-server state machine (one
+  active goal, per-tick feedback, exactly one result per conclusion, `success_hold` dwell timing
+  in simulation time); `ik_action_service` bridges it to the wire.
+- **9 (IK trial):** `pendularm::ik_trial` samples reachable targets (correct by construction, no
+  rejection sampling) and drives them exclusively through `IkAction`'s own API -- it never touches
+  `Arm` or builds a `/joint_trajectory` message itself.
+- **10 (validation):** every service and topic was exercised end-to-end over a real TCP socket for
+  both `ARM_SIM_LINKS=2` and `=3`; `make clean && make build && make run` succeeds fully offline
+  with clean process teardown.
+
+Two spec ambiguities were resolved with a documented interpretation (see sections 7 and 9): a
+3-link `/ik/solve` with `phi` omitted defaults it to `0.0`, and `/ik_trial/status`'s "timeout" is
+read as the overall trial `duration` elapsing.
 
 ## Development guidelines
 
@@ -205,31 +226,47 @@ must still echo the current post-request state.
 
 ## 9. IK trial harness
 
-- [ ] Add `/ik_trial/start`, `/ik_trial/skip`, and `/ik_trial/stop` plus periodic
+- [x] Add `/ik_trial/start`, `/ik_trial/skip`, and `/ik_trial/stop` plus periodic
   `/ik_trial/status` publication.
-- [ ] Make this node a client of `/ik_action/*` only: it must not read `/joint_states` directly
-  or publish `/joint_trajectory` itself.
-- [ ] On start, cancel any leftover goal, reset counts/timing, sample a reachable target, and
-  submit the first goal. Return a failure/status if no target can be sampled.
-- [ ] On skip, abandon the in-flight target without counting it and immediately submit another;
+- [x] Make this node a client of `/ik_action/*` only: it must not read `/joint_states` directly
+  or publish `/joint_trajectory` itself. (`pendularm::ik_trial` never takes `Arm`, never builds a
+  `/joint_trajectory` message, and never reads a live joint position for its own decisions --
+  every joint command flows through `IkAction::send_goal`/`cancel_goal`, and the resulting
+  `SendGoalOutcome` is applied to `Arm`/the wire only by the same shared helper a direct
+  `/ik_action/send_goal` call uses, in `ik_action_service::apply_send_goal_outcome`.)
+- [x] On start, cancel any leftover goal, reset counts/timing, sample a reachable target, and
+  submit the first goal. Return a failure/status if no target can be sampled. (Targets are
+  sampled reachable by construction -- a wrist point drawn uniformly over the reachable annulus,
+  plus a uniform `phi` for 3 links -- so sampling failure is not expected in practice; the error
+  path exists for defensiveness.)
+- [x] On skip, abandon the in-flight target without counting it and immediately submit another;
   reject when no trial is running.
-- [ ] On stop, abandon the current target and halt without replacement; reject when no trial is
+- [x] On stop, abandon the current target and halt without replacement; reject when no trial is
   running.
-- [ ] Include running state, elapsed/duration, count, current target, error, desired positions,
+- [x] Include running state, elapsed/duration, count, current target, error, desired positions,
   and action status in `/ik_trial/status`.
-- [ ] Clear target-specific status to `null` / `"idle"` when a target is abandoned with no
-  replacement (stop or timeout).
+- [x] Clear target-specific status to `null` / `"idle"` when a target is abandoned with no
+  replacement (stop or timeout). ("Timeout" is interpreted as the overall trial `duration`
+  elapsing -- a documented reading, since the spec pairs `duration`/`elapsed` in `/ik_trial/status`
+  but does not spell out what "timeout" refers to; `duration` defaults to `60.0` s when omitted.)
 
 ## 10. Validation before submission
 
-- [ ] Unit-test expression parsing and malformed-request rejection.
-- [ ] Compare integrator accuracy on known functions; check that midpoint/RK4 evaluate at the
+- [x] Unit-test expression parsing and malformed-request rejection.
+- [x] Compare integrator accuracy on known functions; check that midpoint/RK4 evaluate at the
   correct substage times and outperform Euler where expected.
-- [ ] Exercise all services through the rosbridge TCP/JSON boundary, not only direct Rust calls.
-- [ ] Test PID defaults, enable/disable integral resets, gain-update semantics, reset, pause,
+- [x] Exercise all services through the rosbridge TCP/JSON boundary, not only direct Rust calls.
+  (Every service and topic was driven end-to-end over a real TCP socket during development --
+  `/arm_sim/*`, `/pid_controller/*`, `/joint_states`/`/joint_trajectory`, `/ik/solve`,
+  `/ik_action/*`, and `/ik_trial/*` -- for both `ARM_SIM_LINKS=2` and `=3`; not retained as
+  checked-in tests, since this crate's TCP wire tests live in Project 1's suite, not per-feature.)
+- [x] Test PID defaults, enable/disable integral resets, gain-update semantics, reset, pause,
   and convergence.
-- [ ] Test gravity load and joint coupling for both `ARM_SIM_LINKS=2` and `ARM_SIM_LINKS=3`.
-- [ ] Test joint-trajectory final-point-only behavior and `/joint_states` array shape.
-- [ ] Round-trip IK answers through FK; test reach limits and runtime link-length updates.
-- [ ] Test IK action preemption/cancel/result-once/dwell semantics and trial lifecycle envelopes.
-- [ ] Run `make clean && make build && make run` in an offline-like environment before packaging.
+- [x] Test gravity load and joint coupling for both `ARM_SIM_LINKS=2` and `ARM_SIM_LINKS=3`.
+- [x] Test joint-trajectory final-point-only behavior and `/joint_states` array shape.
+- [x] Round-trip IK answers through FK; test reach limits and runtime link-length updates.
+- [x] Test IK action preemption/cancel/result-once/dwell semantics and trial lifecycle envelopes.
+- [x] Run `make clean && make build && make run` in an offline-like environment before packaging.
+  (`make clean && make build` succeeds fully offline; `make run` binds `127.0.0.1:9095` in the
+  foreground and serves requests; killing the foreground process cleanly tears down the broker
+  too via the `trap ... EXIT INT TERM` in the `run` recipe, with no leftover processes.)
