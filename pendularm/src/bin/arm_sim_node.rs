@@ -1,12 +1,13 @@
 //! The Pendularm live-simulation node: runs the periodic physics/control
 //! loop, publishes `/joint_states`, applies `/joint_trajectory` setpoints,
-//! and serves every `/arm_sim/*` and `/pid_controller/*` service alongside
-//! the transport-free `/arm_sim/integration_step` checkpoint.
+//! serves every `/arm_sim/*`, `/pid_controller/*`, `/ik/*`, and
+//! `/ik_action/*` service, and publishes IK-action feedback/results.
 
 use pendularm::json::Json;
 use pendularm::nodes::client::NodeClient;
 use pendularm::pendularm::arm::Arm;
-use pendularm::pendularm::{arm_service, ik_service, integration_service};
+use pendularm::pendularm::ik_action::IkAction;
+use pendularm::pendularm::{arm_service, ik_action_service, ik_service, integration_service};
 use std::io::Write;
 use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
@@ -27,39 +28,62 @@ const ARM_CONTROL_SERVICES: [&str; 6] = [
     "/pid_controller/set_gains",
 ];
 
+/// Everything the control loop and the message loop share, behind one lock
+/// so a physics tick and an `/ik_action` update always see a consistent
+/// arm/goal pairing.
+struct SimState {
+    arm: Arm,
+    ik_action: IkAction,
+}
+
 fn main() {
     let links = match std::env::var("ARM_SIM_LINKS").as_deref() { Ok("3") => 3, _ => 2 };
-    let arm = Arc::new(Mutex::new(Arm::new(links)));
+    let state = Arc::new(Mutex::new(SimState { arm: Arm::new(links), ik_action: IkAction::new() }));
 
     let client = NodeClient::connect(ADDR, "arm_sim", Duration::from_secs(3), Duration::from_secs(5));
     client.advertise_service("/arm_sim/integration_step", "pendularm/IntegrationStep");
     client.advertise_service("/ik/solve", "pendularm/IkSolve");
+    client.advertise_service("/ik_action/send_goal", "pendularm/IkActionSendGoal");
+    client.advertise_service("/ik_action/cancel_goal", "pendularm/IkActionCancelGoal");
     for service in ARM_CONTROL_SERVICES {
         client.advertise_service(service, "pendularm/ArmControl");
     }
     client.advertise_topic("/joint_states", "sensor_msgs/JointState");
+    client.advertise_topic("/joint_trajectory", "trajectory_msgs/JointTrajectory");
+    client.advertise_topic("/ik_action/feedback", "pendularm/IkActionFeedback");
+    client.advertise_topic("/ik_action/result", "pendularm/IkActionResult");
     client.subscribe("/joint_trajectory", "trajectory_msgs/JointTrajectory");
 
-    spawn_control_loop(arm.clone(), client.writer());
-    run_message_loop(client, arm);
+    spawn_control_loop(state.clone(), client.writer());
+    run_message_loop(client, state);
 }
 
-/// Ticks the arm and publishes `/joint_states` on its own thread so the
-/// physics/publish rate stays steady regardless of how often service calls
-/// or trajectory messages arrive on the blocking read loop below.
-fn spawn_control_loop(arm: Arc<Mutex<Arm>>, writer: Arc<Mutex<TcpStream>>) {
+/// Ticks the arm, publishes `/joint_states`, and updates any active IK
+/// action on its own thread so the physics/publish rate stays steady
+/// regardless of how often service calls or trajectory messages arrive on
+/// the blocking read loop below.
+fn spawn_control_loop(state: Arc<Mutex<SimState>>, writer: Arc<Mutex<TcpStream>>) {
     thread::spawn(move || {
         let period = Duration::from_secs_f64(1.0 / CONTROL_HZ);
         let mut next_tick = Instant::now();
         loop {
-            let message = {
-                let mut arm = arm.lock().unwrap();
-                arm.advance();
-                arm_service::joint_states_message(&arm, wall_clock_stamp())
-            };
-            let payload = NodeClient::publish_message("/joint_states", &message).to_string();
+            let mut payloads = Vec::new();
+            {
+                let mut state = state.lock().unwrap();
+                state.arm.advance();
+                payloads.push(NodeClient::publish_message("/joint_states", &arm_service::joint_states_message(&state.arm, wall_clock_stamp())));
+                let SimState { arm, ik_action } = &mut *state;
+                for (topic, message) in ik_action_service::tick_messages(arm, ik_action) {
+                    payloads.push(NodeClient::publish_message(topic, &message));
+                }
+            }
             let mut stream = writer.lock().unwrap();
-            if writeln!(stream, "{}", payload).is_err() || stream.flush().is_err() {
+            for payload in &payloads {
+                if writeln!(stream, "{}", payload).is_err() {
+                    return;
+                }
+            }
+            if stream.flush().is_err() {
                 return;
             }
             drop(stream);
@@ -79,13 +103,13 @@ fn wall_clock_stamp() -> (i64, i64) {
     (now.as_secs() as i64, now.subsec_nanos() as i64)
 }
 
-fn run_message_loop(mut client: NodeClient, arm: Arc<Mutex<Arm>>) {
+fn run_message_loop(mut client: NodeClient, state: Arc<Mutex<SimState>>) {
     while let Some(message) = client.next_message() {
         match message.get("op").and_then(Json::as_str) {
-            Some("call_service") => handle_service_call(&client, &arm, &message),
+            Some("call_service") => handle_service_call(&client, &state, &message),
             Some("publish") if message.get("topic").and_then(Json::as_str) == Some("/joint_trajectory") => {
                 if let Some(payload) = message.get("msg") {
-                    arm_service::apply_joint_trajectory(&mut arm.lock().unwrap(), payload);
+                    arm_service::apply_joint_trajectory(&mut state.lock().unwrap().arm, payload);
                 }
             }
             _ => {}
@@ -93,22 +117,43 @@ fn run_message_loop(mut client: NodeClient, arm: Arc<Mutex<Arm>>) {
     }
 }
 
-fn handle_service_call(client: &NodeClient, arm: &Arc<Mutex<Arm>>, message: &Json) {
+fn handle_service_call(client: &NodeClient, state: &Arc<Mutex<SimState>>, message: &Json) {
     let Some(service) = message.get("service").and_then(Json::as_str) else { return };
     let args = message.get("args").cloned().unwrap_or(Json::Object(vec![]));
-    let response = if service == "/arm_sim/integration_step" {
-        Some(integration_service::handle(&args))
-    } else if service == "/ik/solve" {
-        Some(ik_service::handle(&arm.lock().unwrap(), &args))
-    } else {
-        arm_service::handle(&mut arm.lock().unwrap(), service, &args)
+    let call_id = message.get("id").cloned().unwrap_or(Json::Null);
+
+    if service == "/arm_sim/integration_step" {
+        let response = integration_service::handle(&args);
+        client.service_response(service, call_id, response.result, response.status, response.values);
+        return;
+    }
+
+    let mut state = state.lock().unwrap();
+    let outcome = match service {
+        "/ik/solve" => {
+            let response = ik_service::handle(&state.arm, &args);
+            client.service_response(service, call_id, response.result, response.status, response.values);
+            return;
+        }
+        "/ik_action/send_goal" => {
+            let SimState { arm, ik_action } = &mut *state;
+            Some(ik_action_service::handle_send_goal(arm, ik_action, &args))
+        }
+        "/ik_action/cancel_goal" => {
+            let SimState { arm, ik_action } = &mut *state;
+            Some(ik_action_service::handle_cancel_goal(arm, ik_action, &args))
+        }
+        _ => None,
     };
-    let Some(response) = response else { return };
-    client.service_response(
-        service,
-        message.get("id").cloned().unwrap_or(Json::Null),
-        response.result,
-        response.status,
-        response.values,
-    );
+    if let Some(outcome) = outcome {
+        client.service_response(service, call_id, outcome.response.result, outcome.response.status, outcome.response.values);
+        for (topic, payload) in outcome.publishes {
+            client.publish(topic, &payload);
+        }
+        return;
+    }
+
+    if let Some(response) = arm_service::handle(&mut state.arm, service, &args) {
+        client.service_response(service, call_id, response.result, response.status, response.values);
+    }
 }

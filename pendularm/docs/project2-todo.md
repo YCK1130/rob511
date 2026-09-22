@@ -185,21 +185,22 @@ must still echo the current post-request state.
 
 ## 8. IK action node
 
-- [ ] Add `/ik_action/send_goal` and `/ik_action/cancel_goal`; permit at most one active goal.
-- [ ] `send_goal` solves through `/ik/solve`, publishes the returned joint target on
+- [x] Add `/ik_action/send_goal` and `/ik_action/cancel_goal`; permit at most one active goal.
+- [x] `send_goal` solves through `/ik/solve`, publishes the returned joint target on
   `/joint_trajectory`, and tracks convergence.
-- [ ] Use defaults when optional `epsilon` and `success_hold` are absent; require
-  `epsilon > 0` and `success_hold >= 0`.
-- [ ] Reject an unreachable new goal without changing a currently active goal.
-- [ ] Preempt an active goal before starting a reachable new goal, publishing exactly one
+- [x] Use defaults when optional `epsilon` and `success_hold` are absent (`0.01` m and `0.0` s
+  respectively — chosen since the spec requires *some* documented default without mandating
+  exact values); require `epsilon > 0` and `success_hold >= 0`.
+- [x] Reject an unreachable new goal without changing a currently active goal.
+- [x] Preempt an active goal before starting a reachable new goal, publishing exactly one
   `"preempted"` result for the old goal.
-- [ ] Reject cancel requests when no goal is active or a supplied ID does not match; otherwise
+- [x] Reject cancel requests when no goal is active or a supplied ID does not match; otherwise
   preempt and publish the result.
-- [ ] While active, publish `/ik_action/feedback` every control tick with goal ID, target,
+- [x] While active, publish `/ik_action/feedback` every control tick with goal ID, target,
   commanded positions, remaining Cartesian distance, and elapsed simulation time.
-- [ ] Publish `/ik_action/result` exactly once per conclusion with outcome `"reached"` or
+- [x] Publish `/ik_action/result` exactly once per conclusion with outcome `"reached"` or
   `"preempted"`, target, and final distance.
-- [ ] Require continuous in-epsilon time for `success_hold` based on simulation time; an
+- [x] Require continuous in-epsilon time for `success_hold` based on simulation time; an
   excursion resets dwell time, while a zero hold succeeds on first entry.
 
 ## 9. IK trial harness
