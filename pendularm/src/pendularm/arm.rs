@@ -119,6 +119,25 @@ impl Arm {
         else if !valid_timestep { Err("timestep must be positive") }
         else { Ok(()) }
     }
+    /// Applies an instantaneous Cartesian impulse `(fx, fy)` at the current
+    /// end-effector position, converted to a joint-velocity kick via
+    /// `delta_qdot = M(q)^-1 J(q)^T F`.
+    ///
+    /// This is **not part of the Project 2 grading contract** -- the spec
+    /// has no external-disturbance service. It exists solely so the
+    /// standalone `pendulum-visualizer` tool can let a user click the arm
+    /// and perturb it with a physically real kick, reusing this module's
+    /// existing mass matrix and linear solve rather than adding a second
+    /// dynamics path.
+    pub fn apply_impulse(&mut self, fx: f64, fy: f64) -> Result<(), &'static str> {
+        if !fx.is_finite() || !fy.is_finite() { return Err("'fx' and 'fy' must be finite numbers"); }
+        let jacobian = end_effector_jacobian(&self.params, &self.position);
+        let torque: Vec<f64> = jacobian.iter().map(|(dx, dy)| dx * fx + dy * fy).collect();
+        let mass = mass_matrix(&self.params, &self.position);
+        let delta_qdot = solve(mass, torque).ok_or("singular mass matrix at the current pose")?;
+        for (v, dv) in self.velocity.iter_mut().zip(delta_qdot) { *v += dv; }
+        Ok(())
+    }
     pub fn set_setpoint(&mut self, position: &[f64], velocity: &[f64]) -> Result<(), &'static str> {
         if position.len() != self.links() { return Err("setpoint position has wrong length"); }
         self.setpoint.clone_from_slice(position);
@@ -158,6 +177,16 @@ fn mass_matrix(params: &Parameters, q: &[f64]) -> Vec<Vec<f64>> {
         let inertia=params.masses[link]*params.lengths[link]*params.lengths[link]/12.0;
         for row in 0..=link { for col in 0..=link { mass[row][col]+=params.masses[link]*(jac[row].0*jac[col].0+jac[row].1*jac[col].1)+inertia; } }
     } mass
+}
+/// `d(x,y)/dq_joint` at the true end-effector (tip of the last link, full
+/// length on every segment) -- as opposed to `mass_matrix`'s per-link
+/// centre-of-mass Jacobians, which use half the last segment's length.
+/// Matches the `x = sum(l_i cos(phi_i))` convention in `ik::forward_kinematics`.
+fn end_effector_jacobian(params: &Parameters, q: &[f64]) -> Vec<(f64, f64)> {
+    let n = q.len(); let phi = absolute_angles(q);
+    (0..n).map(|joint| (joint..n).fold((0.0, 0.0), |(dx, dy), segment| {
+        (dx - params.lengths[segment] * phi[segment].sin(), dy + params.lengths[segment] * phi[segment].cos())
+    })).collect()
 }
 fn gravity_load(params:&Parameters,q:&[f64])->Vec<f64>{ let n=q.len(); let phi=absolute_angles(q); (0..n).map(|joint| (joint..n).map(|link| { let downstream: f64=(joint..=link).map(|segment| if segment==link {0.5*params.lengths[segment]} else {params.lengths[segment]}).zip(phi[joint..=link].iter()).map(|(l,a)|l*a.cos()).sum(); params.masses[link]*params.gravity*downstream }).sum()).collect() }
 fn coriolis(params: &Parameters, q: &[f64], qdot: &[f64]) -> Vec<f64> {
@@ -203,4 +232,6 @@ fn solve(mut a:Vec<Vec<f64>>,mut b:Vec<f64>)->Option<Vec<f64>>{let n=b.len();for
     #[test] fn one_joints_motion_couples_into_every_other_joint_for_2_and_3_links(){for links in [2,3]{let arm=Arm::new(links);let q=vec![0.3;links];let mut qdot=vec![0.0;links];qdot[0]=2.0;let c=coriolis(&arm.params,&q,&qdot);assert!(c.iter().skip(1).any(|x|x.abs()>1e-9),"{links}-link arm: {c:?}");}}
     #[test] fn pid_converges_to_a_commanded_setpoint_under_gravity(){let mut arm=Arm::new(2);arm.set_gains(Some(vec![60.0,60.0]),Some(vec![5.0,5.0]),Some(vec![12.0,12.0])).unwrap();arm.pid.set_enabled(true);arm.set_setpoint(&[0.4,-0.3],&[0.0,0.0]).unwrap();arm.timestep=0.001;for _ in 0..40_000{arm.advance();}for i in 0..2{assert!((arm.position[i]-arm.setpoint[i]).abs()<0.02,"joint {i} did not converge: {} vs {}",arm.position[i],arm.setpoint[i]);assert!(arm.velocity[i].abs()<0.05,"joint {i} did not settle: velocity {}",arm.velocity[i]);}}
     #[test] fn a_large_timestep_is_not_artificially_stabilized(){let mut arm=Arm::new(2);arm.integrator=Integrator::Euler;arm.timestep=5.0;arm.position[0]=0.1;arm.advance();arm.advance();assert!(arm.position[0].abs()>1.0,"expected forward Euler to visibly overshoot at this timestep, got {}",arm.position[0]);}
+    #[test] fn apply_impulse_kicks_the_end_effector_toward_the_pushed_direction(){let mut arm=Arm::new(2);arm.apply_impulse(0.0,1.0).unwrap();assert_ne!(arm.velocity,vec![0.0,0.0]);let jacobian=end_effector_jacobian(&arm.params,&arm.position);let tip_vy:f64=jacobian.iter().zip(&arm.velocity).map(|((_,dy),v)|dy*v).sum();assert!(tip_vy>0.0,"pushing +y should move the tip in +y, got tip vy={tip_vy}");}
+    #[test] fn apply_impulse_rejects_non_finite_force(){let mut arm=Arm::new(2);assert!(arm.apply_impulse(f64::NAN,0.0).is_err());assert!(arm.apply_impulse(0.0,f64::INFINITY).is_err());}
 }

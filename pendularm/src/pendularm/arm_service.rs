@@ -20,6 +20,7 @@ pub fn handle(arm: &mut Arm, service: &str, args: &Json) -> Option<Response> {
         "/arm_sim/reset" => Some(reset(arm)),
         "/pid_controller/enable" => Some(pid_enable(arm, args)),
         "/pid_controller/set_gains" => Some(pid_set_gains(arm, args)),
+        "/arm_sim/apply_force" => Some(apply_force(arm, args)),
         _ => None,
     }
 }
@@ -200,6 +201,22 @@ fn pid_set_gains(arm: &mut Arm, args: &Json) -> Response {
     }
 }
 
+/// **Not part of the Project 2 grading contract** -- see
+/// [`Arm::apply_impulse`]. Kept in this same dispatch table purely for
+/// implementation convenience; the standalone `pendulum-visualizer` tool is
+/// this service's only client.
+fn apply_force(arm: &mut Arm, args: &Json) -> Response {
+    let parsed = optional_f64(args, "fx").and_then(|fx| optional_f64(args, "fy").map(|fy| (fx, fy)));
+    let (fx, fy) = match parsed {
+        Ok((fx, fy)) => (fx.unwrap_or(0.0), fy.unwrap_or(0.0)),
+        Err(error) => return rejected(error, Json::obj(vec![("velocity", number_array(&arm.velocity))])),
+    };
+    match arm.apply_impulse(fx, fy) {
+        Ok(()) => ok(Json::obj(vec![("velocity", number_array(&arm.velocity))])),
+        Err(error) => rejected(error, Json::obj(vec![("velocity", number_array(&arm.velocity))])),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -284,6 +301,23 @@ mod tests {
     fn unknown_service_returns_none() {
         let mut arm = Arm::new(2);
         assert!(handle(&mut arm, "/not/a/service", &Json::obj(vec![])).is_none());
+    }
+
+    #[test]
+    fn apply_force_updates_and_echoes_velocity() {
+        let mut arm = Arm::new(2);
+        let response = handle(&mut arm, "/arm_sim/apply_force", &parse(r#"{"fx":0.0,"fy":1.0}"#).unwrap()).unwrap();
+        assert!(response.result);
+        assert_ne!(arm.velocity, vec![0.0, 0.0]);
+        assert_eq!(response.values.get("velocity").unwrap().as_array().unwrap()[0].as_f64(), Some(arm.velocity[0]));
+    }
+
+    #[test]
+    fn apply_force_rejects_non_finite_input_without_changing_velocity() {
+        let mut arm = Arm::new(2);
+        let response = handle(&mut arm, "/arm_sim/apply_force", &parse(r#"{"fx":"nope"}"#).unwrap()).unwrap();
+        assert!(!response.result);
+        assert_eq!(arm.velocity, vec![0.0, 0.0]);
     }
 
     #[test]

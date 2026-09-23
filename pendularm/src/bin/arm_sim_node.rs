@@ -31,6 +31,10 @@ const ARM_CONTROL_SERVICES: [&str; 6] = [
     "/pid_controller/set_gains",
 ];
 
+/// Not part of the Project 2 grading contract; see `Arm::apply_impulse`.
+/// Advertised separately so the extension is easy to spot and strip.
+const VISUALIZER_ONLY_SERVICES: [&str; 1] = ["/arm_sim/apply_force"];
+
 const IK_TRIAL_SERVICES: [&str; 3] = ["/ik_trial/start", "/ik_trial/skip", "/ik_trial/stop"];
 
 /// Everything the control loop and the message loop share, behind one lock
@@ -53,6 +57,9 @@ fn main() {
     client.advertise_service("/ik_action/send_goal", "pendularm/IkActionSendGoal");
     client.advertise_service("/ik_action/cancel_goal", "pendularm/IkActionCancelGoal");
     for service in ARM_CONTROL_SERVICES {
+        client.advertise_service(service, "pendularm/ArmControl");
+    }
+    for service in VISUALIZER_ONLY_SERVICES {
         client.advertise_service(service, "pendularm/ArmControl");
     }
     for service in IK_TRIAL_SERVICES {
