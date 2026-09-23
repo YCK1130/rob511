@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Pendulum Visualizer</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <h1>Pendularm Visualizer</h1>
+    <div id="status" class="status disconnected">disconnected</div>
+    <div id="linkInfo" class="link-info"></div>
+  </header>
+
+  <main>
+    <section class="stage">
+      <canvas id="canvas" width="560" height="520"></canvas>
+
+      <div class="panel">
+        <div class="panel-row">
+          <label for="motorSlider">Motor (pivot joint), °</label>
+          <input id="motorSlider" type="range" min="-180" max="180" value="0" step="1" />
+          <span id="motorValue">0°</span>
+        </div>
+
+        <div class="panel-row">
+          <span>Click mode</span>
+          <div class="segmented" id="modeSegmented">
+            <button data-mode="force" class="active">Apply force</button>
+            <button data-mode="target">Set IK target</button>
+          </div>
+        </div>
+
+        <div class="panel-row">
+          <label for="ikMethod">IK method (for "Set IK target")</label>
+          <select id="ikMethod">
+            <option value="closed_form">Closed-form (real backend /ik/solve)</option>
+            <option value="jacobian_transpose">Jacobian Transpose (client-side)</option>
+            <option value="ccd">CCD (client-side)</option>
+          </select>
+        </div>
+
+        <div class="panel-row" id="phiRow" hidden>
+          <label for="phiSlider">End-effector φ (3-link only), °</label>
+          <input id="phiSlider" type="range" min="-180" max="180" value="0" step="1" />
+          <span id="phiValue">auto</span>
+        </div>
+
+        <div class="panel-row buttons">
+          <button id="pauseBtn">Pause</button>
+          <button id="resetBtn">Reset</button>
+        </div>
+
+        <div class="panel-row buttons">
+          <button id="trialStartBtn">Start IK trial</button>
+          <button id="trialStopBtn">Stop trial</button>
+          <span id="trialInfo" class="trial-info"></span>
+        </div>
+
+        <div class="panel-row">
+          <span id="ikResultInfo" class="ik-result-info"></span>
+        </div>
+      </div>
+    </section>
+
+    <aside class="sidebar">
+      <h2>Service workflow</h2>
+      <p class="hint">Every box below is real traffic from the live backend, not a mockup. Click a box to see what it eats and produces.</p>
+      <svg id="workflow" class="workflow"></svg>
+      <div id="detailPanel" class="detail-panel"></div>
+    </aside>
+  </main>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

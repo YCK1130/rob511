@@ -1,0 +1,281 @@
+:root {
+  color-scheme: dark;
+  --bg: #0f172a;
+  --panel: #1e293b;
+  --panel-border: #334155;
+  --text: #e2e8f0;
+  --muted: #94a3b8;
+  --accent: #38bdf8;
+  --good: #34d399;
+  --bad: #fb7185;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--panel-border);
+}
+
+header h1 {
+  font-size: 18px;
+  margin: 0;
+  font-weight: 600;
+}
+
+.status {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.status.connected {
+  background: rgba(52, 211, 153, 0.15);
+  color: var(--good);
+}
+.status.disconnected {
+  background: rgba(251, 113, 133, 0.15);
+  color: var(--bad);
+}
+
+.link-info {
+  color: var(--muted);
+  font-size: 13px;
+  margin-left: auto;
+}
+
+main {
+  display: flex;
+  gap: 16px;
+  padding: 16px 20px;
+  align-items: flex-start;
+}
+
+.stage {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+canvas {
+  background: #0b1222;
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  width: 100%;
+  max-width: 560px;
+  cursor: crosshair;
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 560px;
+}
+
+.panel-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.panel-row label {
+  min-width: 190px;
+  color: var(--muted);
+}
+
+.panel-row select,
+.panel-row input[type="range"] {
+  flex: 1;
+}
+
+.panel-row.buttons {
+  gap: 8px;
+}
+
+button {
+  background: #273449;
+  color: var(--text);
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 13px;
+  cursor: pointer;
+}
+button:hover {
+  border-color: var(--accent);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.segmented {
+  display: flex;
+  gap: 4px;
+}
+.segmented button.active {
+  background: var(--accent);
+  color: #0b1222;
+  border-color: var(--accent);
+}
+
+.trial-info,
+.ik-result-info {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.sidebar {
+  flex: 0 0 400px;
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  padding: 14px 16px;
+  max-height: calc(100vh - 90px);
+  overflow-y: auto;
+}
+
+.sidebar h2 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 0 0 10px;
+}
+
+.workflow {
+  width: 100%;
+  height: auto;
+}
+
+.edge {
+  stroke: #334155;
+  stroke-width: 1.5;
+}
+
+.node-rect {
+  fill: #111827;
+  stroke: #334155;
+  stroke-width: 1.5;
+  transition: fill 0.15s, stroke 0.15s;
+}
+
+.node.selected .node-rect {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.node-label {
+  fill: var(--text);
+  font-size: 10.5px;
+  text-anchor: middle;
+  dominant-baseline: middle;
+  pointer-events: none;
+}
+
+.node.glow .node-rect {
+  fill: rgba(56, 189, 248, 0.35);
+  stroke: var(--accent);
+}
+
+.travel-dot {
+  fill: var(--accent);
+  filter: drop-shadow(0 0 4px var(--accent));
+}
+
+.detail-panel {
+  border-top: 1px solid var(--panel-border);
+  padding-top: 10px;
+  margin-top: 6px;
+  font-size: 12.5px;
+}
+
+.detail-panel h3 {
+  margin: 0 0 4px;
+  font-size: 14px;
+  color: var(--accent);
+}
+
+.node-desc {
+  color: var(--muted);
+  margin: 0 0 8px;
+}
+
+.sends-to {
+  margin: 0 0 10px;
+  color: var(--muted);
+}
+
+.io-block {
+  margin-bottom: 10px;
+}
+
+.io-block h4 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--text);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.io-block .ts {
+  color: var(--muted);
+  font-weight: normal;
+  text-transform: none;
+}
+
+.io-row {
+  margin-bottom: 6px;
+}
+
+.io-row span {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+  margin-bottom: 2px;
+}
+
+.io-row pre {
+  background: #0b1222;
+  border: 1px solid var(--panel-border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  margin: 0;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+@media (max-width: 980px) {
+  main {
+    flex-direction: column;
+  }
+  .sidebar {
+    flex: 1 1 auto;
+    max-height: none;
+  }
+}
