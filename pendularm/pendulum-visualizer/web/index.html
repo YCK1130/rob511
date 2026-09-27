@@ -2,64 +2,141 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>Pendulum Visualizer</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Pendularm Visualizer</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <header>
     <h1>Pendularm Visualizer</h1>
     <div id="status" class="status disconnected">disconnected</div>
+    <div id="simClock" class="sim-clock">t = 0.00 s</div>
     <div id="linkInfo" class="link-info"></div>
   </header>
 
   <main>
     <section class="stage">
-      <canvas id="canvas" width="560" height="520"></canvas>
+      <canvas id="canvas" width="640" height="560"></canvas>
+      <div class="legend">
+        <span><i class="swatch live"></i>arm</span>
+        <span><i class="swatch setpoint"></i>commanded setpoint</span>
+        <span><i class="swatch target"></i>end-effector target</span>
+      </div>
 
-      <div class="panel">
-        <div class="panel-row">
-          <label for="motorSlider">Motor (pivot joint), °</label>
-          <input id="motorSlider" type="range" min="-180" max="180" value="0" step="1" />
-          <span id="motorValue">0°</span>
+      <div class="card">
+        <h2>Joint readout</h2>
+        <table class="readout">
+          <thead>
+            <tr><th>Joint</th><th>q</th><th>setpoint</th><th>q̇</th><th>effort τ</th><th class="bar-col">τ / limit</th></tr>
+          </thead>
+          <tbody id="readoutBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="controls">
+      <div class="card">
+        <div class="card-head">
+          <h2>PID controller</h2>
+          <label class="switch"><input id="pidEnabled" type="checkbox" /><span>enabled</span></label>
+        </div>
+        <table class="gains">
+          <thead>
+            <tr><th>Joint</th><th>Kp</th><th>Ki</th><th>Kd</th><th title="Motor torque limit; leave empty for unlimited">Max τ (N·m)</th></tr>
+          </thead>
+          <tbody id="gainsBody"></tbody>
+        </table>
+        <div class="row">
+          <select id="gainPreset">
+            <option value="">Presets…</option>
+            <option value="hold">Hold all joints (200 / 300 / 40)</option>
+            <option value="soft">Soft (40 / 10 / 8)</option>
+            <option value="pd">PD only, no integral (200 / 0 / 40)</option>
+            <option value="pivot">Motor pivot only (joint 1)</option>
+          </select>
+          <input id="limitAll" type="number" min="0" step="1" placeholder="Max τ for all" />
+        </div>
+        <div class="row buttons">
+          <button id="applyGainsBtn" class="primary">Apply</button>
+          <button id="revertGainsBtn">Reload from backend</button>
+        </div>
+        <p id="pidMsg" class="msg"></p>
+      </div>
+
+      <div class="card">
+        <h2>Target</h2>
+        <div class="segmented" id="targetMode">
+          <button data-mode="joint" class="active">Joint angles</button>
+          <button data-mode="cartesian">End-effector (x, y)</button>
         </div>
 
-        <div class="panel-row">
-          <span>Click mode</span>
-          <div class="segmented" id="modeSegmented">
-            <button data-mode="force" class="active">Apply force</button>
-            <button data-mode="target">Set IK target</button>
+        <div id="jointTargetPanel">
+          <div id="jointSliders"></div>
+          <div class="row buttons">
+            <label class="switch"><input id="liveJoint" type="checkbox" checked /><span>send while dragging</span></label>
+            <button id="sendJointBtn" class="primary">Send setpoint</button>
+            <button id="zeroJointBtn">All zero</button>
           </div>
         </div>
 
-        <div class="panel-row">
-          <label for="ikMethod">IK method (for "Set IK target")</label>
-          <select id="ikMethod">
-            <option value="closed_form">Closed-form (real backend /ik/solve)</option>
-            <option value="jacobian_transpose">Jacobian Transpose (client-side)</option>
-            <option value="ccd">CCD (client-side)</option>
-          </select>
+        <div id="cartesianPanel" hidden>
+          <div class="field-grid">
+            <label>x (m)<input id="targetX" type="number" step="0.05" value="1.0" /></label>
+            <label>y (m)<input id="targetY" type="number" step="0.05" value="0.5" /></label>
+            <label id="phiField" hidden>φ (°)<input id="targetPhi" type="number" step="5" placeholder="free" /></label>
+            <label>ε (m)<input id="targetEps" type="number" step="0.005" min="0" value="0.02" /></label>
+            <label>hold (s)<input id="targetHold" type="number" step="0.1" min="0" value="0.2" /></label>
+          </div>
+          <div class="row">
+            <label for="ikMethod" class="inline-label">Solver</label>
+            <select id="ikMethod">
+              <option value="closed_form">Closed-form (backend /ik/solve + /ik_action)</option>
+              <option value="jacobian_transpose">Jacobian Transpose (client-side)</option>
+              <option value="ccd">CCD (client-side)</option>
+            </select>
+          </div>
+          <div class="row buttons">
+            <button id="sendGoalBtn" class="primary">Send goal</button>
+            <button id="cancelGoalBtn">Cancel goal</button>
+          </div>
         </div>
+        <p id="targetMsg" class="msg"></p>
+      </div>
 
-        <div class="panel-row" id="phiRow" hidden>
-          <label for="phiSlider">End-effector φ (3-link only), °</label>
-          <input id="phiSlider" type="range" min="-180" max="180" value="0" step="1" />
-          <span id="phiValue">auto</span>
+      <div class="card">
+        <h2>Canvas click</h2>
+        <div class="segmented" id="clickMode">
+          <button data-mode="target" class="active">Set target</button>
+          <button data-mode="force">Push (impulse)</button>
         </div>
+        <p class="hint">"Set target" fills x, y and sends a goal. "Push" kicks the tip toward the click.</p>
+      </div>
 
-        <div class="panel-row buttons">
+      <div class="card">
+        <h2>Simulation</h2>
+        <div class="field-grid">
+          <label>Integrator
+            <select id="integrator">
+              <option value="euler">euler</option>
+              <option value="midpoint">midpoint</option>
+              <option value="verlet">verlet</option>
+              <option value="rk4">rk4</option>
+            </select>
+          </label>
+          <label>dt (s)<input id="timestep" type="number" step="0.001" min="0" /></label>
+          <label>gravity (m/s²)<input id="gravity" type="number" step="0.1" min="0" /></label>
+        </div>
+        <div class="row buttons">
+          <button id="applySimBtn">Apply</button>
           <button id="pauseBtn">Pause</button>
           <button id="resetBtn">Reset</button>
         </div>
-
-        <div class="panel-row buttons">
-          <button id="trialStartBtn">Start IK trial</button>
+        <div class="row buttons">
+          <button id="trialStartBtn">Start IK trial (60 s)</button>
           <button id="trialStopBtn">Stop trial</button>
-          <span id="trialInfo" class="trial-info"></span>
         </div>
-
-        <div class="panel-row">
-          <span id="ikResultInfo" class="ik-result-info"></span>
-        </div>
+        <p id="simMsg" class="msg"></p>
+        <p id="trialInfo" class="msg"></p>
       </div>
     </section>
 

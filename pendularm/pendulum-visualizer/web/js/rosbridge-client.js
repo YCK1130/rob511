@@ -6,6 +6,22 @@
 // This file has no dependency on the rest of the app: it only knows the
 // wire protocol, not the pendulum's domain shapes.
 
+// The backend writes non-finite numbers as Python-style `NaN`/`Infinity`
+// tokens (e.g. a simulation diverging at a huge timestep), which plain
+// JSON.parse rejects. Retry with those bare tokens swapped for sentinel
+// strings, then revive them as real numbers.
+const NON_FINITE = { __NaN__: NaN, __Inf__: Infinity, __NegInf__: -Infinity };
+function parseWithNonFinite(text) {
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    const quoted = text.replace(/("(?:[^"\\]|\\.)*")|-Infinity|Infinity|NaN/g, (match, str) =>
+      str ? str : match === "NaN" ? '"__NaN__"' : match === "Infinity" ? '"__Inf__"' : '"__NegInf__"',
+    );
+    return JSON.parse(quoted, (_, value) => (typeof value === "string" && value in NON_FINITE ? NON_FINITE[value] : value));
+  }
+}
+
 export class RosbridgeClient {
   /**
    * @param {string} url - e.g. "ws://127.0.0.1:8098/"
@@ -51,7 +67,7 @@ export class RosbridgeClient {
       ws.onmessage = (event) => {
         let msg;
         try {
-          msg = JSON.parse(event.data);
+          msg = parseWithNonFinite(event.data);
         } catch {
           return;
         }

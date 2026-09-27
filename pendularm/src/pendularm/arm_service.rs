@@ -21,6 +21,7 @@ pub fn handle(arm: &mut Arm, service: &str, args: &Json) -> Option<Response> {
         "/pid_controller/enable" => Some(pid_enable(arm, args)),
         "/pid_controller/set_gains" => Some(pid_set_gains(arm, args)),
         "/arm_sim/apply_force" => Some(apply_force(arm, args)),
+        "/arm_sim/set_effort_limit" => Some(set_effort_limit(arm, args)),
         _ => None,
     }
 }
@@ -225,6 +226,34 @@ fn apply_force(arm: &mut Arm, args: &Json) -> Response {
     }
 }
 
+fn effort_limit_values(arm: &Arm) -> Json {
+    let limits = arm.effort_limit.iter().map(|limit| limit.map(Json::Number).unwrap_or(Json::Null)).collect();
+    Json::obj(vec![("max_effort", Json::Array(limits))])
+}
+
+/// **Not part of the Project 2 grading contract** -- see
+/// [`Arm::set_effort_limit`]. `{"max_effort": [limit | null, ...]}` sets
+/// per-joint torque limits, `{"max_effort": null}` clears them all, and `{}`
+/// reads them back.
+fn set_effort_limit(arm: &mut Arm, args: &Json) -> Response {
+    let parsed = match args.get("max_effort") {
+        None => return ok(effort_limit_values(arm)),
+        Some(Json::Null) => Ok(vec![None; arm.links()]),
+        Some(Json::Array(items)) => items
+            .iter()
+            .map(|item| match item {
+                Json::Null => Ok(None),
+                other => other.as_f64().map(Some).ok_or("max_effort entries must be numbers or null"),
+            })
+            .collect::<Result<Vec<_>, _>>(),
+        Some(_) => Err("max_effort must be an array or null"),
+    };
+    match parsed.and_then(|limits| arm.set_effort_limit(limits)) {
+        Ok(()) => ok(effort_limit_values(arm)),
+        Err(error) => rejected(error, effort_limit_values(arm)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -290,6 +319,20 @@ mod tests {
         assert_eq!(numbers(&partial.values, "ki"), vec![3.0, 4.0]);
         assert_eq!(numbers(&partial.values, "kd"), vec![8.0, 9.0]);
         assert!(call(&mut arm, "/pid_controller/set_gains", "{}").result);
+
+        // Visualizer-only torque limit: unlimited by default, saturates effort.
+        assert_eq!(call(&mut arm, "/arm_sim/set_effort_limit", "{}").values.get("max_effort").unwrap(), &parse("[null,null]").unwrap());
+        for bad in [r#"{"max_effort":[5]}"#, r#"{"max_effort":[5,0]}"#, r#"{"max_effort":"x"}"#] {
+            assert!(!call(&mut arm, "/arm_sim/set_effort_limit", bad).result, "{bad}");
+        }
+        assert!(call(&mut arm, "/arm_sim/set_effort_limit", r#"{"max_effort":[2.5,null]}"#).result);
+        arm.set_setpoint(&[3.0, 3.0], &[]).unwrap();
+        arm.pid.set_enabled(true);
+        arm.advance();
+        assert_eq!(arm.effort[0], 2.5, "joint 1 saturates at its limit");
+        assert!(arm.effort[1].abs() > 2.5, "joint 2 stays unlimited");
+        assert!(call(&mut arm, "/arm_sim/set_effort_limit", r#"{"max_effort":null}"#).result);
+        assert_eq!(arm.effort_limit, vec![None, None]);
     }
 
     #[test]

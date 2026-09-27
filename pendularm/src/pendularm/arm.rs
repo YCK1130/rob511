@@ -10,10 +10,13 @@ use crate::pendularm::integration::{self, Integrator, State};
 /// gravity, small enough that windup cannot run away.
 const INTEGRAL_LIMIT: f64 = 100.0;
 /// Starting gains, so enabling the controller without tuning it first
-/// still holds the default arm. Callers are expected to retune.
-const DEFAULT_KP: f64 = 150.0;
-const DEFAULT_KI: f64 = 80.0;
-const DEFAULT_KD: f64 = 30.0;
+/// still holds the default arm. `ki` is high relative to `kp` on purpose:
+/// the integral pole sits near `-ki/kp`, and at the old 150/80/30 the
+/// windup built during a move took ~5 s to bleed off, so the tip crept the
+/// last few centimetres to its target. Callers are expected to retune.
+const DEFAULT_KP: f64 = 200.0;
+const DEFAULT_KI: f64 = 300.0;
+const DEFAULT_KD: f64 = 40.0;
 /// At most this many physics steps per [`Arm::run_for`] call; beyond it the
 /// simulation falls behind real time rather than stalling the loop.
 const MAX_STEPS_PER_RUN: usize = 5_000;
@@ -52,12 +55,21 @@ impl Pid {
     fn new(links: usize) -> Self { Self { enabled: false, kp: vec![DEFAULT_KP; links], ki: vec![DEFAULT_KI; links], kd: vec![DEFAULT_KD; links], integral: vec![0.0; links] } }
     pub fn reset(&mut self) { self.integral.fill(0.0); }
     pub fn set_enabled(&mut self, enabled: bool) { if enabled && !self.enabled { self.reset(); } self.enabled = enabled; }
-    fn effort(&mut self, setpoint: &[f64], setpoint_velocity: &[f64], position: &[f64], velocity: &[f64], dt: f64) -> Vec<f64> {
+    /// `limits` saturates each joint's output (see [`Arm::set_effort_limit`]).
+    /// While a joint is saturated and its error would push further into the
+    /// limit, its integral is frozen rather than winding up against a torque
+    /// the motor cannot deliver; an unlimited joint always integrates.
+    fn effort(&mut self, setpoint: &[f64], setpoint_velocity: &[f64], position: &[f64], velocity: &[f64], limits: &[Option<f64>], dt: f64) -> Vec<f64> {
         if !self.enabled { return vec![0.0; position.len()]; }
         (0..position.len()).map(|i| {
             let position_error = setpoint[i] - position[i];
-            self.integral[i] = (self.integral[i] + position_error * dt).clamp(-INTEGRAL_LIMIT, INTEGRAL_LIMIT);
-            self.kp[i] * position_error + self.ki[i] * self.integral[i] + self.kd[i] * (setpoint_velocity[i] - velocity[i])
+            let previous = self.integral[i];
+            self.integral[i] = (previous + position_error * dt).clamp(-INTEGRAL_LIMIT, INTEGRAL_LIMIT);
+            let output = |integral: f64| self.kp[i] * position_error + self.ki[i] * integral + self.kd[i] * (setpoint_velocity[i] - velocity[i]);
+            let Some(limit) = limits.get(i).copied().flatten() else { return output(self.integral[i]) };
+            let raw = output(self.integral[i]);
+            if raw.abs() > limit && raw.signum() == position_error.signum() { self.integral[i] = previous; }
+            output(self.integral[i]).clamp(-limit, limit)
         }).collect()
     }
 }
@@ -75,6 +87,9 @@ pub struct Arm {
     pub time: f64,
     pub timestep: f64,
     pub integrator: Integrator,
+    /// Per-joint motor torque limit (`None` = unlimited, the default); see
+    /// [`Arm::set_effort_limit`].
+    pub effort_limit: Vec<Option<f64>>,
     /// Wall-clock time handed to [`Arm::run_for`] not yet consumed by a
     /// whole physics step.
     unsimulated: f64,
@@ -83,7 +98,7 @@ pub struct Arm {
 impl Arm {
     pub fn new(links: usize) -> Self {
         let zeros = vec![0.0; links];
-        Self { params: Parameters::new(links), position: zeros.clone(), velocity: zeros.clone(), effort: zeros.clone(), setpoint: zeros.clone(), setpoint_velocity: zeros.clone(), pid: Pid::new(links), paused: false, time: 0.0, timestep: 0.001, integrator: Integrator::Rk4, unsimulated: 0.0 }
+        Self { params: Parameters::new(links), position: zeros.clone(), velocity: zeros.clone(), effort: zeros.clone(), setpoint: zeros.clone(), setpoint_velocity: zeros.clone(), pid: Pid::new(links), paused: false, time: 0.0, timestep: 0.001, integrator: Integrator::Rk4, effort_limit: vec![None; links], unsimulated: 0.0 }
     }
     pub fn links(&self) -> usize { self.position.len() }
     pub fn reset(&mut self) {
@@ -152,6 +167,19 @@ impl Arm {
         for (v, dv) in self.velocity.iter_mut().zip(delta_qdot) { *v += dv; }
         Ok(())
     }
+    /// Saturates each joint's commanded effort at `+-limit`, like a real
+    /// motor's maximum torque; `None` removes a joint's limit. The whole
+    /// array is rejected unless it has one entry per joint, each positive.
+    ///
+    /// **Not part of the Project 2 grading contract** (limits default to
+    /// unlimited, so graded behavior is unchanged); it exists for the
+    /// standalone `pendulum-visualizer`, like [`Arm::apply_impulse`].
+    pub fn set_effort_limit(&mut self, limits: Vec<Option<f64>>) -> Result<(), &'static str> {
+        let valid = limits.len() == self.links() && limits.iter().flatten().all(|limit| limit.is_finite() && *limit > 0.0);
+        if !valid { return Err("max_effort must have one positive value (or null for unlimited) per joint"); }
+        self.effort_limit = limits;
+        Ok(())
+    }
     pub fn set_setpoint(&mut self, position: &[f64], velocity: &[f64]) -> Result<(), &'static str> {
         if position.len() != self.links() { return Err("setpoint position has wrong length"); }
         self.setpoint.clone_from_slice(position);
@@ -176,7 +204,7 @@ impl Arm {
     pub fn advance(&mut self) {
         if self.paused { return; }
         let dt = self.timestep;
-        self.effort = self.pid.effort(&self.setpoint, &self.setpoint_velocity, &self.position, &self.velocity, dt);
+        self.effort = self.pid.effort(&self.setpoint, &self.setpoint_velocity, &self.position, &self.velocity, &self.effort_limit, dt);
         let params = self.params.clone(); let effort = self.effort.clone(); let n = self.links();
         let initial: Vec<State> = (0..n).map(|i| State { position: self.position[i], velocity: self.velocity[i] }).collect();
         // Every joint is integrated together inside each substage (see
@@ -249,7 +277,7 @@ fn coriolis(params: &Parameters, q: &[f64], qdot: &[f64]) -> Vec<f64> {
 /// `phi_i = q_1 + ... + q_i`, the absolute link-angle convention shared with
 /// `ik::forward_kinematics`.
 pub(crate) fn absolute_angles(q:&[f64])->Vec<f64>{let mut running=0.0;q.iter().map(|angle|{running+=angle;running}).collect()}
-fn solve(mut a:Vec<Vec<f64>>,mut b:Vec<f64>)->Option<Vec<f64>>{let n=b.len();for column in 0..n{let pivot=(column..n).max_by(|&x,&y|a[x][column].abs().partial_cmp(&a[y][column].abs()).unwrap())?;if a[pivot][column].abs()<1e-12{return None;}a.swap(column,pivot);b.swap(column,pivot);let scale=a[column][column];for j in column..n{a[column][j]/=scale;}b[column]/=scale;for row in 0..n{if row!=column{let f=a[row][column];for j in column..n{a[row][j]-=f*a[column][j];}b[row]-=f*b[column];}}}Some(b)}
+fn solve(mut a:Vec<Vec<f64>>,mut b:Vec<f64>)->Option<Vec<f64>>{let n=b.len();for column in 0..n{let pivot=(column..n).max_by(|&x,&y|a[x][column].abs().total_cmp(&a[y][column].abs()))?;if !(a[pivot][column].abs()>=1e-12){return None;}a.swap(column,pivot);b.swap(column,pivot);let scale=a[column][column];for j in column..n{a[column][j]/=scale;}b[column]/=scale;for row in 0..n{if row!=column{let f=a[row][column];for j in column..n{a[row][j]-=f*a[column][j];}b[row]-=f*b[column];}}}Some(b)}
 
 #[cfg(test)]
 mod tests {
@@ -368,6 +396,37 @@ mod tests {
                 assert!((arm.effort[i] - load[i]).abs() < 0.05, "{links}-link effort {:?} vs load {load:?}", arm.effort);
             }
         }
+    }
+
+    #[test]
+    fn default_gains_settle_a_large_move_within_three_seconds() {
+        // At the old 150/80/30 defaults this took ~5 s: the integral wound up
+        // during the swing and then crept the last 0.2 rad back.
+        for links in [2, 3] {
+            let mut arm = Arm::new(links);
+            let target: Vec<f64> = [1.7, 1.95, -0.8][..links].to_vec();
+            arm.set_setpoint(&target, &[]).unwrap();
+            arm.pid.set_enabled(true);
+            run_ticks(&mut arm, 3.0);
+            for i in 0..links {
+                assert!((arm.position[i] - target[i]).abs() < 0.01, "{links}-link joint {i}: {:?}", arm.position);
+            }
+        }
+    }
+
+    #[test]
+    fn a_saturated_joint_does_not_wind_up_its_integral() {
+        // Joint 1's gravity load peaks at ~13.7 N*m along this swing, so a
+        // 15 N*m motor can make the move but saturates on the way.
+        let mut arm = Arm::new(2);
+        arm.set_effort_limit(vec![Some(15.0), None]).unwrap();
+        arm.set_setpoint(&[1.7, 1.95], &[]).unwrap();
+        arm.pid.set_enabled(true);
+        arm.run_for(0.2);
+        assert_eq!(arm.effort[0], 15.0, "joint 1 should be saturated early in the swing");
+        assert!(arm.pid.integral[0].abs() < 1e-9, "integral {:?} wound up while saturated", arm.pid.integral);
+        run_ticks(&mut arm, 6.0);
+        assert!((arm.position[0] - 1.7).abs() < 0.01 && (arm.position[1] - 1.95).abs() < 0.01, "{:?}", arm.position);
     }
 
     #[test]

@@ -33,12 +33,25 @@ fn main() {
     println!("  make sure rosbridge_server + arm_sim_node are running (pendularm's `make run`)");
 
     let web_root = web_root();
+    println!("  web   {}", web_root.display());
     thread::spawn(move || serve_http(web_root));
     serve_ws();
 }
 
+/// Finds `web/` at runtime rather than trusting the compile-time crate path
+/// alone, so the tool keeps working after its folder is moved: next to the
+/// executable (`bridge/target/<profile>/`), then the crate path it was
+/// built from, then the current directory.
 fn web_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("web")
+    let from_exe = std::env::current_exe().ok().and_then(|exe| exe.parent()?.parent()?.parent().map(|bridge| bridge.join("..").join("web")));
+    let from_manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("web");
+    let candidates = [from_exe, Some(from_manifest), Some(PathBuf::from("web")), Some(PathBuf::from("../web"))];
+    candidates
+        .iter()
+        .flatten()
+        .find(|path| path.join("index.html").is_file())
+        .cloned()
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("web"))
 }
 
 // --- Static file server -----------------------------------------------
@@ -77,7 +90,11 @@ fn handle_http(mut stream: TcpStream, root: &Path) {
     }
 
     let requested = if path == "/" { "index.html" } else { path.trim_start_matches('/') };
-    let Ok(root_canonical) = fs::canonicalize(root) else { return };
+    let Ok(root_canonical) = fs::canonicalize(root) else {
+        let message = format!("web root {} not found", root.display());
+        respond(&mut stream, 500, "Internal Server Error", "text/plain", message.as_bytes());
+        return;
+    };
     let file_path = root_canonical.join(requested);
     let Ok(file_canonical) = fs::canonicalize(&file_path) else {
         respond(&mut stream, 404, "Not Found", "text/plain", b"not found");

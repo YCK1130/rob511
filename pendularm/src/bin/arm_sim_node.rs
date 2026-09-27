@@ -33,7 +33,7 @@ const ARM_CONTROL_SERVICES: [&str; 6] = [
 
 /// Not part of the Project 2 grading contract; see `Arm::apply_impulse`.
 /// Advertised separately so the extension is easy to spot and strip.
-const VISUALIZER_ONLY_SERVICES: [&str; 1] = ["/arm_sim/apply_force"];
+const VISUALIZER_ONLY_SERVICES: [&str; 2] = ["/arm_sim/apply_force", "/arm_sim/set_effort_limit"];
 
 const IK_TRIAL_SERVICES: [&str; 3] = ["/ik_trial/start", "/ik_trial/skip", "/ik_trial/stop"];
 

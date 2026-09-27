@@ -108,7 +108,7 @@ impl IkAction {
             return Err("'success_hold' must be non-negative");
         }
         let target = Target { x, y, phi };
-        let positions = ik::solve(lengths, x, y, phi)?;
+        let positions = nearest_equivalent(&ik::solve(lengths, x, y, phi)?, current_positions);
 
         let preempted = self.active.take().map(|goal| Self::result_for(&goal, lengths, current_positions, Outcome::Preempted));
         self.next_id += 1;
@@ -182,11 +182,35 @@ impl IkAction {
     }
 }
 
+/// Shifts each joint of `solution` by whole turns to the equivalent angle
+/// closest to `current`, so the PID takes the short way round instead of
+/// unwinding up to a full revolution. Whole turns leave FK unchanged.
+fn nearest_equivalent(solution: &[f64], current: &[f64]) -> Vec<f64> {
+    use std::f64::consts::TAU;
+    solution.iter().enumerate().map(|(i, &q)| match current.get(i) {
+        Some(&c) if c.is_finite() => q + ((c - q) / TAU).round() * TAU,
+        _ => q,
+    }).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const LENGTHS: [f64; 2] = [1.0, 1.0];
+
+    #[test]
+    fn goals_are_commanded_the_short_way_round_from_the_current_pose() {
+        let mut action = IkAction::new();
+        // (-1.2, -0.8) solves to q1 ~ -3.32; from q1 = 1.84 the short way is q1 + 2pi.
+        let current = [1.84, 2.0];
+        let sent = action.send_goal(&LENGTHS, &current, 0.0, -1.2, -0.8, None, None, None).unwrap();
+        for (q, c) in sent.positions.iter().zip(current) {
+            assert!((q - c).abs() <= std::f64::consts::PI, "{:?} is not the nearest equivalent of {current:?}", sent.positions);
+        }
+        let (fx, fy) = ik::forward_kinematics(&LENGTHS, &sent.positions);
+        assert!((fx + 1.2).abs() < 1e-9 && (fy + 0.8).abs() < 1e-9);
+    }
 
     #[test]
     fn success_hold_needs_continuous_simulated_dwell_and_concludes_exactly_once() {

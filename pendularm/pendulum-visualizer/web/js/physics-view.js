@@ -12,11 +12,12 @@ export class PhysicsView {
     this.ctx = canvas.getContext("2d");
     this.pixelsPerMeter = pixelsPerMeter;
     this.originX = canvas.width / 2;
-    this.originY = canvas.height * 0.38;
+    this.originY = canvas.height / 2;
     this.lengths = [1, 1];
     this.position = [0, 0];
     this.ghosts = []; // [{label, color, positions}]
     this.marker = null; // {x, y, kind: "target" | "force"}
+    this.target = null; // persistent {x, y}: the end-effector goal being pursued
     this.onClick = () => {};
 
     canvas.addEventListener("click", (event) => {
@@ -36,8 +37,17 @@ export class PhysicsView {
     return { x: this.originX + x * this.pixelsPerMeter, y: this.originY - y * this.pixelsPerMeter };
   }
 
+  /** Also rescales so the full reach circle fits the canvas. */
   setLengths(lengths) {
     this.lengths = lengths;
+    const reach = lengths.reduce((a, b) => a + b, 0);
+    this.pixelsPerMeter = (Math.min(this.canvas.width, this.canvas.height) * 0.45) / reach;
+    this.draw();
+  }
+
+  setTarget(target) {
+    this.target = target;
+    this.draw();
   }
 
   setPosition(position) {
@@ -67,6 +77,9 @@ export class PhysicsView {
     }
     this._drawChain(ctx, jointPositions(this.lengths, this.position), LINK_COLOR, 1, false);
 
+    if (this.target) {
+      this._drawTarget(ctx, this.target);
+    }
     if (this.marker) {
       this._drawMarker(ctx, this.marker);
     }
@@ -115,6 +128,25 @@ export class PhysicsView {
       ctx.fill();
     }
     ctx.globalAlpha = 1;
+  }
+
+  _drawTarget(ctx, target) {
+    const p = this.toPixel(target.x, target.y);
+    ctx.strokeStyle = "#34d399";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 9, 0, Math.PI * 2);
+    ctx.moveTo(p.x - 14, p.y);
+    ctx.lineTo(p.x + 14, p.y);
+    ctx.moveTo(p.x, p.y - 14);
+    ctx.lineTo(p.x, p.y + 14);
+    ctx.stroke();
+    if (target.phi !== undefined && target.phi !== null) {
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(p.x + 22 * Math.cos(target.phi), p.y - 22 * Math.sin(target.phi));
+      ctx.stroke();
+    }
   }
 
   _drawMarker(ctx, marker) {
