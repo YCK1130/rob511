@@ -42,37 +42,20 @@ mod tests {
     use crate::json::parse;
 
     #[test]
-    fn solves_a_reachable_2_link_target() {
-        let arm = Arm::new(2);
-        let response = handle(&arm, &parse(r#"{"x":1.0,"y":1.0}"#).unwrap());
-        assert!(response.result);
-        assert_eq!(response.values.get("positions").unwrap().as_array().unwrap().len(), 2);
-    }
+    fn solves_with_fresh_link_lengths_and_rejects_bad_requests() {
+        let mut arm = Arm::new(3);
+        let solved = handle(&arm, &parse(r#"{"x":1.2,"y":1.4,"phi":0.5}"#).unwrap());
+        assert!(solved.result && solved.status.is_empty());
+        let q: Vec<f64> = solved.values.get("positions").unwrap().as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        let (x, y) = ik::forward_kinematics(&arm.params.lengths, &q);
+        assert!((x - 1.2).abs() < 1e-9 && (y - 1.4).abs() < 1e-9 && (q.iter().sum::<f64>() - 0.5).abs() < 1e-9);
 
-    #[test]
-    fn rejects_missing_coordinates_with_empty_values() {
-        let arm = Arm::new(2);
-        let response = handle(&arm, &parse(r#"{"y":1.0}"#).unwrap());
-        assert!(!response.result);
-        assert!(!response.status.is_empty());
-        assert_eq!(response.values, Json::Object(vec![]));
-    }
+        arm.params.lengths = vec![0.5, 0.5, 0.5];
+        assert!(!handle(&arm, &parse(r#"{"x":1.2,"y":1.4,"phi":0.5}"#).unwrap()).result, "shrunk links must be used on the next call");
 
-    #[test]
-    fn rejects_unreachable_target() {
-        let arm = Arm::new(2);
-        let response = handle(&arm, &parse(r#"{"x":5.0,"y":5.0}"#).unwrap());
-        assert!(!response.result);
-    }
-
-    #[test]
-    fn fetches_link_lengths_fresh_instead_of_caching_them() {
-        let mut arm = Arm::new(2);
-        arm.params.lengths = vec![3.0, 3.0];
-        let first = handle(&arm, &parse(r#"{"x":5.0,"y":0.0}"#).unwrap());
-        assert!(first.result, "should reach with the current 3.0/3.0 lengths");
-        arm.params.lengths = vec![1.0, 1.0];
-        let second = handle(&arm, &parse(r#"{"x":5.0,"y":0.0}"#).unwrap());
-        assert!(!second.result, "an unchanged, stale lengths cache would still report this reachable");
+        for request in [r#"{"y":1}"#, r#"{"x":1}"#, r#"{"x":"1","y":0}"#, r#"{"x":1,"y":0,"phi":"up"}"#, r#"{"x":9,"y":0}"#] {
+            let response = handle(&arm, &parse(request).unwrap());
+            assert!(!response.result && !response.status.is_empty(), "{request} accepted");
+        }
     }
 }

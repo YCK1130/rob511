@@ -22,10 +22,8 @@ pub fn handle_start(arm: &mut Arm, action: &mut IkAction, trial: &mut IkTrial, r
 
     match trial.start(action, &arm.params.lengths, &arm.position, arm.time, rng, duration, epsilon, success_hold) {
         Ok(outcome) => {
-            let mut publishes = ik_action_service::apply_send_goal_outcome(arm, &outcome.new_target);
-            if let Some(cancelled) = &outcome.cancelled_previous {
-                publishes.push(("/ik_action/result", result_message(cancelled)));
-            }
+            let mut publishes: Vec<_> = outcome.cancelled_previous.iter().map(|cancelled| ("/ik_action/result", result_message(cancelled))).collect();
+            publishes.extend(ik_action_service::apply_send_goal_outcome(arm, &outcome.new_target));
             ServiceOutcome { response: Response { result: true, status: String::new(), values: Json::Object(vec![]) }, publishes }
         }
         Err(error) => failure(error),
@@ -35,10 +33,8 @@ pub fn handle_start(arm: &mut Arm, action: &mut IkAction, trial: &mut IkTrial, r
 pub fn handle_skip(arm: &mut Arm, action: &mut IkAction, trial: &mut IkTrial, rng: &mut Rng, _args: &Json) -> ServiceOutcome {
     match trial.skip(action, &arm.params.lengths, &arm.position, arm.time, rng) {
         Ok(outcome) => {
-            let mut publishes = ik_action_service::apply_send_goal_outcome(arm, &outcome.new_target);
-            if let Some(cancelled) = &outcome.cancelled_previous {
-                publishes.push(("/ik_action/result", result_message(cancelled)));
-            }
+            let mut publishes: Vec<_> = outcome.cancelled_previous.iter().map(|cancelled| ("/ik_action/result", result_message(cancelled))).collect();
+            publishes.extend(ik_action_service::apply_send_goal_outcome(arm, &outcome.new_target));
             ServiceOutcome { response: Response { result: true, status: String::new(), values: Json::Object(vec![]) }, publishes }
         }
         Err(error) => failure(error),
@@ -100,69 +96,63 @@ mod tests {
     use super::*;
     use crate::json::parse;
 
-    #[test]
-    fn start_publishes_a_joint_trajectory_and_reports_a_running_status_via_tick() {
-        let mut arm = Arm::new(2);
-        let mut action = IkAction::new();
-        let mut trial = IkTrial::new();
-        let mut rng = Rng::seeded(1);
+    fn call_start(state: &mut (Arm, IkAction, IkTrial, Rng), args: &str) -> ServiceOutcome {
+        let (arm, action, trial, rng) = state;
+        handle_start(arm, action, trial, rng, &parse(args).unwrap())
+    }
 
-        let outcome = handle_start(&mut arm, &mut action, &mut trial, &mut rng, &parse(r#"{"duration":30.0}"#).unwrap());
-        assert!(outcome.response.result);
-        assert!(outcome.publishes.iter().any(|(topic, _)| *topic == "/joint_trajectory"), "start must publish the first target's /joint_trajectory");
-        assert_ne!(arm.setpoint, vec![0.0, 0.0], "the sampled target must become the held setpoint");
-
-        let (_, status) = tick(&mut arm, &mut action, &mut trial, &mut rng, None);
-        assert_eq!(status.get("running").unwrap().as_bool(), Some(true));
-        assert_eq!(status.get("action_status").unwrap().as_str(), Some("active"));
-        assert!(status.get("target").unwrap().get("x").is_some());
+    fn status(state: &mut (Arm, IkAction, IkTrial, Rng)) -> Json {
+        let (arm, action, trial, rng) = state;
+        tick(arm, action, trial, rng, None).1
     }
 
     #[test]
-    fn skip_and_stop_reject_without_a_running_trial() {
-        let mut arm = Arm::new(2);
-        let mut action = IkAction::new();
-        let mut trial = IkTrial::new();
-        let mut rng = Rng::seeded(1);
-        assert!(!handle_skip(&mut arm, &mut action, &mut trial, &mut rng, &Json::obj(vec![])).response.result);
-        assert!(!handle_stop(&arm, &mut action, &mut trial, &Json::obj(vec![])).response.result);
+    fn start_skip_and_stop_drive_goals_through_ik_action_and_report_status() {
+        let mut state = (Arm::new(3), IkAction::new(), IkTrial::new(), Rng::seeded(3));
+        let idle = status(&mut state);
+        assert_eq!(idle.get("running").unwrap().as_bool(), Some(false));
+        assert_eq!(idle.get("action_status").unwrap().as_str(), Some("idle"));
+        {
+            let (arm, action, trial, rng) = &mut state;
+            assert!(!handle_skip(arm, action, trial, rng, &parse("{}").unwrap()).response.result);
+            assert!(!handle_stop(arm, action, trial, &parse("{}").unwrap()).response.result);
+        }
+        for bad in [r#"{"duration":0}"#, r#"{"epsilon":-1}"#, r#"{"success_hold":"x"}"#] {
+            assert!(!call_start(&mut state, bad).response.result, "{bad}");
+        }
+
+        // A leftover direct goal is preempted by start.
+        handle_send_goal_for_test(&mut state);
+        let started = call_start(&mut state, r#"{"duration":30,"epsilon":0.02,"success_hold":0.1}"#);
+        assert!(started.response.result && started.response.status.is_empty());
+        let topics: Vec<_> = started.publishes.iter().map(|(topic, _)| *topic).collect();
+        assert_eq!(topics, vec!["/ik_action/result", "/joint_trajectory"]);
+
+        let running = status(&mut state);
+        assert_eq!(running.get("running").unwrap().as_bool(), Some(true));
+        assert_eq!(running.get("duration").unwrap().as_f64(), Some(30.0));
+        assert_eq!(running.get("targets_reached").unwrap().as_f64(), Some(0.0));
+        assert_eq!(running.get("action_status").unwrap().as_str(), Some("active"));
+        assert!(running.get("target").unwrap().get("phi").is_some(), "3-link targets carry phi");
+        assert_eq!(running.get("desired_positions").unwrap().as_array().unwrap().len(), 3);
+        assert!(running.get("error").unwrap().as_f64().is_some() && running.get("elapsed").unwrap().as_f64().is_some());
+
+        let (arm, action, trial, rng) = &mut state;
+        let skipped = handle_skip(arm, action, trial, rng, &parse("{}").unwrap());
+        assert!(skipped.response.result);
+        assert_eq!(skipped.publishes[0].1.get("outcome").unwrap().as_str(), Some("preempted"));
+        let stopped = handle_stop(arm, action, trial, &parse("{}").unwrap());
+        assert!(stopped.response.result && !action.has_active_goal());
+        let after = status(&mut state);
+        assert_eq!(after.get("targets_reached").unwrap().as_f64(), Some(0.0), "skips never count");
+        for field in ["target", "error", "desired_positions"] {
+            assert_eq!(after.get(field), Some(&Json::Null), "{field} must clear on stop");
+        }
+        assert_eq!(after.get("action_status").unwrap().as_str(), Some("idle"));
     }
 
-    #[test]
-    fn stop_publishes_the_canceled_goals_result_and_status_goes_idle() {
-        let mut arm = Arm::new(2);
-        let mut action = IkAction::new();
-        let mut trial = IkTrial::new();
-        let mut rng = Rng::seeded(2);
-        handle_start(&mut arm, &mut action, &mut trial, &mut rng, &Json::obj(vec![]));
-
-        let outcome = handle_stop(&arm, &mut action, &mut trial, &Json::obj(vec![]));
-        assert!(outcome.response.result);
-        assert_eq!(outcome.publishes.len(), 1);
-        assert_eq!(outcome.publishes[0].0, "/ik_action/result");
-        assert_eq!(outcome.publishes[0].1.get("outcome").unwrap().as_str(), Some("preempted"));
-
-        let (_, status) = tick(&mut arm, &mut action, &mut trial, &mut rng, None);
-        assert_eq!(status.get("running").unwrap().as_bool(), Some(false));
-        assert_eq!(status.get("action_status").unwrap().as_str(), Some("idle"));
-        assert_eq!(status.get("target").unwrap(), &Json::Null);
-        assert_eq!(status.get("desired_positions").unwrap(), &Json::Null);
-        assert_eq!(status.get("error").unwrap(), &Json::Null);
-    }
-
-    #[test]
-    fn skip_publishes_a_new_joint_trajectory_and_does_not_increment_targets_reached() {
-        let mut arm = Arm::new(2);
-        let mut action = IkAction::new();
-        let mut trial = IkTrial::new();
-        let mut rng = Rng::seeded(4);
-        handle_start(&mut arm, &mut action, &mut trial, &mut rng, &Json::obj(vec![]));
-
-        let outcome = handle_skip(&mut arm, &mut action, &mut trial, &mut rng, &Json::obj(vec![]));
-        assert!(outcome.response.result);
-        assert!(outcome.publishes.iter().any(|(topic, _)| *topic == "/joint_trajectory"));
-
-        let (_, status) = tick(&mut arm, &mut action, &mut trial, &mut rng, None);
-        assert_eq!(status.get("targets_reached").unwrap().as_f64(), Some(0.0));
+    fn handle_send_goal_for_test(state: &mut (Arm, IkAction, IkTrial, Rng)) {
+        let (arm, action, _, _) = state;
+        assert!(ik_action_service::handle_send_goal(arm, action, &parse(r#"{"x":1.0,"y":1.0}"#).unwrap()).response.result);
     }
 }

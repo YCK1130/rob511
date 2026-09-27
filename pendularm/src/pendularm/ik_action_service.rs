@@ -36,12 +36,13 @@ pub fn optional_number(args: &Json, field: &str) -> Result<Option<f64>, String> 
     }
 }
 
+/// `{"x", "y"}` plus `"phi"` only when the goal specified one.
 pub fn target_message(target: &Target) -> Json {
-    Json::obj(vec![
-        ("x", Json::Number(target.x)),
-        ("y", Json::Number(target.y)),
-        ("phi", target.phi.map(Json::Number).unwrap_or(Json::Null)),
-    ])
+    let mut fields = vec![("x", Json::Number(target.x)), ("y", Json::Number(target.y))];
+    if let Some(phi) = target.phi {
+        fields.push(("phi", Json::Number(phi)));
+    }
+    Json::obj(fields)
 }
 
 pub fn result_message(result: &GoalResult) -> Json {
@@ -66,6 +67,7 @@ pub fn feedback_message(feedback: &Feedback) -> Json {
 pub fn joint_trajectory_message(positions: &[f64]) -> Json {
     Json::obj(vec![
         ("header", Json::obj(vec![("stamp", Json::obj(vec![("sec", Json::Number(0.0)), ("nanosec", Json::Number(0.0))])), ("frame_id", Json::String(String::new()))])),
+        ("joint_names", Json::Array((1..=positions.len()).map(|i| Json::String(format!("joint{}", i))).collect())),
         (
             "points",
             Json::Array(vec![Json::obj(vec![
@@ -87,10 +89,9 @@ pub fn joint_trajectory_message(positions: &[f64]) -> Json {
 pub fn apply_send_goal_outcome(arm: &mut Arm, outcome: &SendGoalOutcome) -> Vec<(&'static str, Json)> {
     let zero_velocity = vec![0.0; outcome.positions.len()];
     let _ = arm.set_setpoint(&outcome.positions, &zero_velocity);
-    let mut publishes = vec![("/joint_trajectory", joint_trajectory_message(&outcome.positions))];
-    if let Some(preempted) = &outcome.preempted {
-        publishes.push(("/ik_action/result", result_message(preempted)));
-    }
+    // The old goal concludes before the new one starts commanding the arm.
+    let mut publishes: Vec<_> = outcome.preempted.iter().map(|preempted| ("/ik_action/result", result_message(preempted))).collect();
+    publishes.push(("/joint_trajectory", joint_trajectory_message(&outcome.positions)));
     publishes
 }
 
@@ -112,7 +113,11 @@ pub fn handle_send_goal(arm: &mut Arm, action: &mut IkAction, args: &Json) -> Se
 }
 
 pub fn handle_cancel_goal(arm: &Arm, action: &mut IkAction, args: &Json) -> ServiceOutcome {
-    let goal_id = args.get("goal_id").and_then(Json::as_str);
+    let goal_id = match args.get("goal_id") {
+        None | Some(Json::Null) => None,
+        Some(Json::String(id)) => Some(id.as_str()),
+        Some(_) => return failure("'goal_id' must be a string"),
+    };
     match action.cancel_goal(goal_id, &arm.params.lengths, &arm.position) {
         Ok(result) => ServiceOutcome {
             response: Response { result: true, status: String::new(), values: Json::Object(vec![]) },
@@ -127,75 +132,57 @@ mod tests {
     use super::*;
     use crate::json::parse;
 
-    #[test]
-    fn send_goal_sets_the_setpoint_and_publishes_a_joint_trajectory() {
-        let mut arm = Arm::new(2);
-        let mut action = IkAction::new();
-        let outcome = handle_send_goal(&mut arm, &mut action, &parse(r#"{"x":1.0,"y":0.0}"#).unwrap());
-        assert!(outcome.response.result);
-        assert!(outcome.response.values.get("goal_id").unwrap().as_str().is_some());
-        assert_eq!(outcome.publishes.len(), 1);
-        assert_eq!(outcome.publishes[0].0, "/joint_trajectory");
-        assert_ne!(arm.setpoint, vec![0.0, 0.0], "the solved target must become the held setpoint");
+    fn topics(outcome: &ServiceOutcome) -> Vec<&'static str> {
+        outcome.publishes.iter().map(|(topic, _)| *topic).collect()
     }
 
     #[test]
-    fn send_goal_rejects_unreachable_target_without_publishing() {
-        let mut arm = Arm::new(2);
+    fn send_goal_and_cancel_goal_follow_the_action_contract() {
+        let mut arm = Arm::new(3);
         let mut action = IkAction::new();
-        let outcome = handle_send_goal(&mut arm, &mut action, &parse(r#"{"x":50.0,"y":0.0}"#).unwrap());
-        assert!(!outcome.response.result);
-        assert!(outcome.publishes.is_empty());
-    }
 
-    #[test]
-    fn a_preempting_send_goal_also_publishes_the_old_goals_result() {
-        let mut arm = Arm::new(2);
-        let mut action = IkAction::new();
-        handle_send_goal(&mut arm, &mut action, &parse(r#"{"x":1.0,"y":0.0}"#).unwrap());
-        let outcome = handle_send_goal(&mut arm, &mut action, &parse(r#"{"x":0.0,"y":1.0}"#).unwrap());
-        assert_eq!(outcome.publishes.len(), 2);
-        assert_eq!(outcome.publishes[0].0, "/joint_trajectory");
-        assert_eq!(outcome.publishes[1].0, "/ik_action/result");
-        assert_eq!(outcome.publishes[1].1.get("outcome").unwrap().as_str(), Some("preempted"));
-    }
+        let first = handle_send_goal(&mut arm, &mut action, &parse(r#"{"x":1.5,"y":1.0,"phi":0.3,"epsilon":0.02,"success_hold":0.5}"#).unwrap());
+        assert!(first.response.result && first.response.status.is_empty());
+        let first_id = first.response.values.get("goal_id").unwrap().as_str().unwrap().to_string();
+        assert_eq!(topics(&first), vec!["/joint_trajectory"]);
+        let point = &first.publishes[0].1.get("points").unwrap().as_array().unwrap()[0];
+        let commanded: Vec<f64> = point.get("positions").unwrap().as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        assert_eq!(arm.setpoint, commanded, "the solved joints become the held setpoint");
 
-    #[test]
-    fn cancel_goal_rejects_with_no_active_goal() {
-        let arm = Arm::new(2);
-        let mut action = IkAction::new();
-        let outcome = handle_cancel_goal(&arm, &mut action, &Json::obj(vec![]));
-        assert!(!outcome.response.result);
-        assert!(outcome.publishes.is_empty());
-    }
+        // Unreachable or malformed goals leave the active goal untouched.
+        for request in [r#"{"x":50,"y":0}"#, r#"{"y":1}"#, r#"{"x":1,"y":1,"epsilon":0}"#, r#"{"x":1,"y":1,"success_hold":-1}"#] {
+            let rejected = handle_send_goal(&mut arm, &mut action, &parse(request).unwrap());
+            assert!(!rejected.response.result && !rejected.response.status.is_empty() && rejected.publishes.is_empty(), "{request}");
+        }
+        assert_eq!(arm.setpoint, commanded);
+        let (feedback, _) = action.tick(&arm.params.lengths, &arm.position, arm.time).unwrap();
+        let feedback = feedback_message(&feedback);
+        assert_eq!(feedback.get("goal_id").unwrap().as_str(), Some(first_id.as_str()));
+        assert_eq!(feedback.get("target").unwrap().get("phi").unwrap().as_f64(), Some(0.3));
+        for field in ["positions", "distance_remaining", "elapsed"] {
+            assert!(feedback.get(field).is_some(), "feedback lacks {field}");
+        }
 
-    #[test]
-    fn cancel_goal_publishes_a_preempted_result() {
-        let mut arm = Arm::new(2);
-        let mut action = IkAction::new();
-        handle_send_goal(&mut arm, &mut action, &parse(r#"{"x":1.0,"y":0.0}"#).unwrap());
-        let outcome = handle_cancel_goal(&arm, &mut action, &Json::obj(vec![]));
-        assert!(outcome.response.result);
-        assert_eq!(outcome.publishes[0].0, "/ik_action/result");
-        assert_eq!(outcome.publishes[0].1.get("outcome").unwrap().as_str(), Some("preempted"));
-    }
+        // A reachable goal preempts: the old result is published first.
+        let second = handle_send_goal(&mut arm, &mut action, &parse(r#"{"x":0.5,"y":1.0}"#).unwrap());
+        assert!(second.response.result);
+        assert_eq!(topics(&second), vec!["/ik_action/result", "/joint_trajectory"]);
+        let preempted = &second.publishes[0].1;
+        assert_eq!(preempted.get("goal_id").unwrap().as_str(), Some(first_id.as_str()));
+        assert_eq!(preempted.get("outcome").unwrap().as_str(), Some("preempted"));
+        assert!(preempted.get("final_distance").unwrap().as_f64().is_some());
+        let second_id = second.response.values.get("goal_id").unwrap().as_str().unwrap().to_string();
+        assert_ne!(second_id, first_id);
+        assert!(second.publishes[1].1.get("target").is_none() && preempted.get("target").unwrap().get("x").is_some());
 
-    /// Exercises the same `IkAction::tick` -> `feedback_message`/`result_message`
-    /// path the control loop drives directly (see arm_sim_node.rs), rather
-    /// than through a `ServiceOutcome`, since `tick` isn't triggered by a
-    /// service call.
-    #[test]
-    fn tick_reports_feedback_and_a_reached_result_once() {
-        let mut arm = Arm::new(2);
-        let mut action = IkAction::new();
-        let outcome = handle_send_goal(&mut arm, &mut action, &parse(r#"{"x":1.0,"y":0.0,"epsilon":0.05,"success_hold":0.0}"#).unwrap());
-        arm.position = outcome.publishes[0].1.get("points").unwrap().as_array().unwrap()[0].get("positions").unwrap().as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
-
-        let (feedback, result) = action.tick(&arm.params.lengths, &arm.position, arm.time).expect("an active goal must produce feedback");
-        let _ = feedback_message(&feedback);
-        let result = result.expect("reaching within epsilon on the first tick must conclude the goal");
-        assert_eq!(result_message(&result).get("outcome").unwrap().as_str(), Some("reached"));
-
-        assert!(action.tick(&arm.params.lengths, &arm.position, arm.time).is_none(), "a concluded goal must not tick again");
+        for request in [r#"{"goal_id":"goal-999"}"#.to_string(), format!(r#"{{"goal_id":"{first_id}"}}"#), r#"{"goal_id":7}"#.to_string()] {
+            let rejected = handle_cancel_goal(&arm, &mut action, &parse(&request).unwrap());
+            assert!(!rejected.response.result && rejected.publishes.is_empty(), "{request}");
+        }
+        let cancelled = handle_cancel_goal(&arm, &mut action, &parse(&format!(r#"{{"goal_id":"{second_id}"}}"#)).unwrap());
+        assert!(cancelled.response.result);
+        assert_eq!(topics(&cancelled), vec!["/ik_action/result"]);
+        assert_eq!(cancelled.publishes[0].1.get("target").unwrap().get("phi"), None, "a position-only goal has no phi");
+        assert!(!handle_cancel_goal(&arm, &mut action, &parse("{}").unwrap()).response.result, "nothing left to cancel");
     }
 }

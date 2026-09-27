@@ -43,14 +43,17 @@ fn joint_names(links: usize) -> Vec<Json> {
     (1..=links).map(|i| Json::String(format!("joint{}", i))).collect()
 }
 
-/// Builds one `/joint_states` publish payload. `stamp` is `(sec, nanosec)`,
-/// injected by the caller so this stays a pure, clock-free function to test.
-pub fn joint_states_message(arm: &Arm, stamp: (i64, i64)) -> Json {
+/// Builds one `/joint_states` publish payload, stamped with *simulation*
+/// time: it freezes while paused and returns to zero on reset, and it is the
+/// same clock `/ik_action` dwell timing uses.
+pub fn joint_states_message(arm: &Arm) -> Json {
+    let seconds = arm.time.max(0.0);
+    let stamp = (seconds.floor(), ((seconds - seconds.floor()) * 1e9).floor().min(999_999_999.0));
     Json::obj(vec![
         (
             "header",
             Json::obj(vec![
-                ("stamp", Json::obj(vec![("sec", Json::Number(stamp.0 as f64)), ("nanosec", Json::Number(stamp.1 as f64))])),
+                ("stamp", Json::obj(vec![("sec", Json::Number(stamp.0)), ("nanosec", Json::Number(stamp.1))])),
                 ("frame_id", Json::String(String::new())),
             ]),
         ),
@@ -117,18 +120,31 @@ fn params_values(arm: &Arm) -> Json {
     ])
 }
 
-fn set_params(arm: &mut Arm, args: &Json) -> Response {
-    let parsed = optional_f64(args, "gravity").and_then(|gravity| {
-        optional_f64_array(args, "masses").and_then(|masses| optional_f64_array(args, "lengths").map(|lengths| (gravity, masses, lengths)))
-    });
-    let (gravity, masses, lengths) = match parsed {
-        Ok(fields) => fields,
-        Err(error) => return rejected(error, params_values(arm)),
-    };
-    match arm.set_parameters(gravity, masses, lengths) {
-        Ok(()) => ok(params_values(arm)),
-        Err(error) => rejected(error, params_values(arm)),
+/// Splits a per-field parse into the value to apply (a malformed field is
+/// skipped, like an absent one) and its error, so one malformed field never
+/// blocks the other, valid fields of the same request.
+fn field<T>(parsed: Result<Option<T>, String>, errors: &mut Vec<String>) -> Option<T> {
+    parsed.unwrap_or_else(|error| {
+        errors.push(error);
+        None
+    })
+}
+
+/// Combines parse errors with the domain validation result into one response.
+fn finish(mut errors: Vec<String>, applied: Result<(), &'static str>, values: Json) -> Response {
+    if let Err(error) = applied {
+        errors.push(error.to_string());
     }
+    if errors.is_empty() { ok(values) } else { rejected(errors.join("; "), values) }
+}
+
+fn set_params(arm: &mut Arm, args: &Json) -> Response {
+    let mut errors = Vec::new();
+    let gravity = field(optional_f64(args, "gravity"), &mut errors);
+    let masses = field(optional_f64_array(args, "masses"), &mut errors);
+    let lengths = field(optional_f64_array(args, "lengths"), &mut errors);
+    let applied = arm.set_parameters(gravity, masses, lengths);
+    finish(errors, applied, params_values(arm))
 }
 
 fn integrator_values(arm: &Arm) -> Json {
@@ -136,21 +152,17 @@ fn integrator_values(arm: &Arm) -> Json {
 }
 
 fn set_integrator(arm: &mut Arm, args: &Json) -> Response {
-    let method = match args.get("method") {
-        None => None,
-        Some(value) => match value.as_str() {
-            Some(text) => Some(text),
-            None => return rejected("'method' must be a string", integrator_values(arm)),
+    let mut errors = Vec::new();
+    let method = field(
+        match args.get("method") {
+            None => Ok(None),
+            Some(value) => value.as_str().map(Some).ok_or_else(|| "'method' must be a string".to_string()),
         },
-    };
-    let timestep = match optional_f64(args, "timestep") {
-        Ok(value) => value,
-        Err(error) => return rejected(error, integrator_values(arm)),
-    };
-    match arm.set_integrator(method, timestep) {
-        Ok(()) => ok(integrator_values(arm)),
-        Err(error) => rejected(error, integrator_values(arm)),
-    }
+        &mut errors,
+    );
+    let timestep = field(optional_f64(args, "timestep"), &mut errors);
+    let applied = arm.set_integrator(method, timestep);
+    finish(errors, applied, integrator_values(arm))
 }
 
 fn pause(arm: &mut Arm, args: &Json) -> Response {
@@ -189,16 +201,12 @@ fn gains_values(arm: &Arm) -> Json {
 }
 
 fn pid_set_gains(arm: &mut Arm, args: &Json) -> Response {
-    let parsed = optional_f64_array(args, "kp")
-        .and_then(|kp| optional_f64_array(args, "ki").and_then(|ki| optional_f64_array(args, "kd").map(|kd| (kp, ki, kd))));
-    let (kp, ki, kd) = match parsed {
-        Ok(fields) => fields,
-        Err(error) => return rejected(error, gains_values(arm)),
-    };
-    match arm.set_gains(kp, ki, kd) {
-        Ok(()) => ok(gains_values(arm)),
-        Err(error) => rejected(error, gains_values(arm)),
-    }
+    let mut errors = Vec::new();
+    let kp = field(optional_f64_array(args, "kp"), &mut errors);
+    let ki = field(optional_f64_array(args, "ki"), &mut errors);
+    let kd = field(optional_f64_array(args, "kd"), &mut errors);
+    let applied = arm.set_gains(kp, ki, kd);
+    finish(errors, applied, gains_values(arm))
 }
 
 /// **Not part of the Project 2 grading contract** -- see
@@ -223,143 +231,113 @@ mod tests {
     use crate::json::parse;
     use crate::pendularm::integration::Integrator;
 
-    #[test]
-    fn set_params_echoes_current_state_even_when_rejected() {
-        let mut arm = Arm::new(2);
-        let response = handle(&mut arm, "/arm_sim/set_params", &parse(r#"{"lengths":[1.0]}"#).unwrap()).unwrap();
-        assert!(!response.result);
-        assert_eq!(response.values.get("lengths").unwrap().as_array().unwrap().len(), 2);
+    fn call(arm: &mut Arm, service: &str, args: &str) -> Response {
+        handle(arm, service, &parse(args).unwrap()).unwrap()
+    }
+
+    fn numbers(values: &Json, field: &str) -> Vec<f64> {
+        values.get(field).unwrap().as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect()
     }
 
     #[test]
-    fn set_params_defaults_and_accepts_valid_request() {
+    fn set_params_applies_fields_independently_and_always_echoes_current_values() {
         let mut arm = Arm::new(3);
-        assert_eq!(arm.params.gravity, 9.81);
-        let response = handle(&mut arm, "/arm_sim/set_params", &parse(r#"{"gravity":3.0}"#).unwrap()).unwrap();
-        assert!(response.result);
-        assert_eq!(response.values.get("gravity").unwrap().as_f64(), Some(3.0));
-        assert_eq!(response.values.get("masses").unwrap().as_array().unwrap().len(), 3);
-    }
+        let query = call(&mut arm, "/arm_sim/set_params", "{}");
+        assert!(query.result);
+        assert_eq!(query.values.get("gravity").unwrap().as_f64(), Some(9.81));
+        assert_eq!(numbers(&query.values, "masses").len(), 3);
 
-    #[test]
-    fn set_integrator_rejects_unknown_method_and_reports_current_state() {
-        let mut arm = Arm::new(2);
-        let response = handle(&mut arm, "/arm_sim/set_integrator", &parse(r#"{"method":"bogus"}"#).unwrap()).unwrap();
-        assert!(!response.result);
-        assert_eq!(response.values.get("method").unwrap().as_str(), Some(Integrator::Rk4.name()));
-    }
+        // Wrong-length lengths and a non-numeric gravity are each rejected,
+        // but the valid masses in the same request still apply.
+        let mixed = call(&mut arm, "/arm_sim/set_params", r#"{"gravity":"heavy","masses":[2,3,4],"lengths":[1,1]}"#);
+        assert!(!mixed.result && !mixed.status.is_empty());
+        assert_eq!(numbers(&mixed.values, "masses"), vec![2.0, 3.0, 4.0]);
+        assert_eq!(numbers(&mixed.values, "lengths"), vec![1.0, 1.0, 1.0]);
+        assert_eq!(mixed.values.get("gravity").unwrap().as_f64(), Some(9.81));
 
-    #[test]
-    fn set_integrator_empty_request_reads_back_current_state() {
-        let mut arm = Arm::new(2);
-        let response = handle(&mut arm, "/arm_sim/set_integrator", &parse("{}").unwrap()).unwrap();
-        assert!(response.result);
-        assert_eq!(response.values.get("timestep").unwrap().as_f64(), Some(arm.timestep));
-    }
-
-    #[test]
-    fn pause_toggles_and_reports_paused_key() {
-        let mut arm = Arm::new(2);
-        let response = handle(&mut arm, "/arm_sim/pause", &parse(r#"{"data":true}"#).unwrap()).unwrap();
-        assert!(response.result);
-        assert_eq!(response.values.get("paused").unwrap().as_bool(), Some(true));
-        assert!(arm.paused);
-    }
-
-    #[test]
-    fn reset_reports_zeroed_position_and_velocity() {
-        let mut arm = Arm::new(2);
-        arm.position[0] = 1.5;
-        arm.velocity[1] = -2.0;
-        let response = handle(&mut arm, "/arm_sim/reset", &Json::obj(vec![])).unwrap();
-        assert!(response.result);
-        assert_eq!(response.values.get("position").unwrap().as_array().unwrap()[0].as_f64(), Some(0.0));
-        assert_eq!(response.values.get("velocity").unwrap().as_array().unwrap()[1].as_f64(), Some(0.0));
-    }
-
-    #[test]
-    fn pid_enable_reports_enabled_key_and_clears_integral_on_reenable() {
-        let mut arm = Arm::new(2);
-        let response = handle(&mut arm, "/pid_controller/enable", &parse(r#"{"data":true}"#).unwrap()).unwrap();
-        assert!(response.result);
-        assert_eq!(response.values.get("enabled").unwrap().as_bool(), Some(true));
-        assert!(arm.pid.enabled);
-    }
-
-    #[test]
-    fn pid_set_gains_rejects_wrong_length_without_changing_it() {
-        let mut arm = Arm::new(2);
-        let good = handle(&mut arm, "/pid_controller/set_gains", &parse(r#"{"kp":[1.0,2.0]}"#).unwrap()).unwrap();
-        assert!(good.result);
-        let bad = handle(&mut arm, "/pid_controller/set_gains", &parse(r#"{"kp":[1.0],"ki":[0.5,0.5]}"#).unwrap()).unwrap();
-        assert!(!bad.result);
-        assert_eq!(bad.values.get("kp").unwrap().as_array().unwrap()[0].as_f64(), Some(1.0), "rejected kp must not overwrite the previous valid value");
-        assert_eq!(bad.values.get("ki").unwrap().as_array().unwrap()[0].as_f64(), Some(0.5), "valid ki in the same request must still apply");
-    }
-
-    #[test]
-    fn unknown_service_returns_none() {
-        let mut arm = Arm::new(2);
-        assert!(handle(&mut arm, "/not/a/service", &Json::obj(vec![])).is_none());
-    }
-
-    #[test]
-    fn apply_force_updates_and_echoes_velocity() {
-        let mut arm = Arm::new(2);
-        let response = handle(&mut arm, "/arm_sim/apply_force", &parse(r#"{"fx":0.0,"fy":1.0}"#).unwrap()).unwrap();
-        assert!(response.result);
-        assert_ne!(arm.velocity, vec![0.0, 0.0]);
-        assert_eq!(response.values.get("velocity").unwrap().as_array().unwrap()[0].as_f64(), Some(arm.velocity[0]));
-    }
-
-    #[test]
-    fn apply_force_rejects_non_finite_input_without_changing_velocity() {
-        let mut arm = Arm::new(2);
-        let response = handle(&mut arm, "/arm_sim/apply_force", &parse(r#"{"fx":"nope"}"#).unwrap()).unwrap();
-        assert!(!response.result);
-        assert_eq!(arm.velocity, vec![0.0, 0.0]);
-    }
-
-    #[test]
-    fn joint_states_message_has_one_entry_per_joint_and_the_given_stamp() {
-        let arm = Arm::new(3);
-        let message = joint_states_message(&arm, (7, 42));
-        assert_eq!(message.get("name").unwrap().as_array().unwrap().len(), 3);
-        assert_eq!(message.get("position").unwrap().as_array().unwrap().len(), 3);
-        assert_eq!(message.get("velocity").unwrap().as_array().unwrap().len(), 3);
-        assert_eq!(message.get("effort").unwrap().as_array().unwrap().len(), 3);
-        assert_eq!(message.get("header").unwrap().get("stamp").unwrap().get("sec").unwrap().as_f64(), Some(7.0));
-        assert_eq!(message.get("header").unwrap().get("stamp").unwrap().get("nanosec").unwrap().as_f64(), Some(42.0));
-    }
-
-    #[test]
-    fn apply_joint_trajectory_uses_only_the_final_point_as_an_immediate_setpoint() {
-        let mut arm = Arm::new(2);
-        let message = parse(r#"{"points":[{"positions":[9.0,9.0]},{"positions":[0.3,-0.5],"velocities":[1.0,2.0]}]}"#).unwrap();
-        apply_joint_trajectory(&mut arm, &message);
-        assert_eq!(arm.setpoint, vec![0.3, -0.5]);
-        assert_eq!(arm.setpoint_velocity, vec![1.0, 2.0]);
-    }
-
-    #[test]
-    fn apply_joint_trajectory_defaults_missing_or_wrong_length_velocity_to_zero() {
-        let mut arm = Arm::new(2);
-        let message = parse(r#"{"points":[{"positions":[1.0,2.0]}]}"#).unwrap();
-        apply_joint_trajectory(&mut arm, &message);
-        assert_eq!(arm.setpoint_velocity, vec![0.0, 0.0]);
-
-        let message = parse(r#"{"points":[{"positions":[1.0,2.0],"velocities":[1.0]}]}"#).unwrap();
-        apply_joint_trajectory(&mut arm, &message);
-        assert_eq!(arm.setpoint_velocity, vec![0.0, 0.0]);
-    }
-
-    #[test]
-    fn apply_joint_trajectory_ignores_malformed_or_empty_payloads() {
-        let mut arm = Arm::new(2);
-        arm.setpoint = vec![0.1, 0.2];
-        for message in [Json::obj(vec![]), parse(r#"{"points":[]}"#).unwrap(), parse(r#"{"points":[{"positions":[1.0]}]}"#).unwrap()] {
-            apply_joint_trajectory(&mut arm, &message);
+        for bad in [r#"{"gravity":-1}"#, r#"{"masses":[1,0,1]}"#, r#"{"lengths":[1,-2,1]}"#] {
+            let response = call(&mut arm, "/arm_sim/set_params", bad);
+            assert!(!response.result, "{bad} should be rejected");
         }
-        assert_eq!(arm.setpoint, vec![0.1, 0.2], "a malformed payload must not change the held setpoint");
+        let zero_gravity = call(&mut arm, "/arm_sim/set_params", r#"{"gravity":0,"lengths":[0.5,0.4,0.3]}"#);
+        assert!(zero_gravity.result);
+        assert_eq!(arm.params.gravity, 0.0);
+        assert_eq!(arm.params.lengths, vec![0.5, 0.4, 0.3]);
+        assert_eq!(arm.params.masses, vec![2.0, 3.0, 4.0]);
+    }
+
+    #[test]
+    fn set_integrator_and_set_gains_reject_invalid_fields_without_falling_back() {
+        let mut arm = Arm::new(2);
+        let response = call(&mut arm, "/arm_sim/set_integrator", r#"{"method":"verlet","timestep":0.002}"#);
+        assert!(response.result);
+        assert_eq!((arm.integrator, arm.timestep), (Integrator::Verlet, 0.002));
+        for bad in [r#"{"method":"leapfrog"}"#, r#"{"method":3}"#, r#"{"timestep":0}"#, r#"{"timestep":-0.1}"#] {
+            let response = call(&mut arm, "/arm_sim/set_integrator", bad);
+            assert!(!response.result, "{bad} should be rejected");
+            assert_eq!(response.values.get("method").unwrap().as_str(), Some("verlet"));
+            assert_eq!(response.values.get("timestep").unwrap().as_f64(), Some(0.002));
+        }
+        let partial = call(&mut arm, "/arm_sim/set_integrator", r#"{"method":"bogus","timestep":0.01}"#);
+        assert!(!partial.result);
+        assert_eq!((arm.integrator, arm.timestep), (Integrator::Verlet, 0.01));
+
+        let gains = call(&mut arm, "/pid_controller/set_gains", r#"{"kp":[1,2],"ki":[3,4],"kd":[5,6]}"#);
+        assert!(gains.result);
+        let partial = call(&mut arm, "/pid_controller/set_gains", r#"{"kp":[7],"ki":[-1,1],"kd":[8,9]}"#);
+        assert!(!partial.result && !partial.status.is_empty());
+        assert_eq!(numbers(&partial.values, "kp"), vec![1.0, 2.0]);
+        assert_eq!(numbers(&partial.values, "ki"), vec![3.0, 4.0]);
+        assert_eq!(numbers(&partial.values, "kd"), vec![8.0, 9.0]);
+        assert!(call(&mut arm, "/pid_controller/set_gains", "{}").result);
+    }
+
+    #[test]
+    fn enable_pause_and_reset_report_state_and_joint_states_carry_simulation_time() {
+        let mut arm = Arm::new(3);
+        let fresh = joint_states_message(&arm);
+        assert_eq!(numbers(&fresh, "effort"), vec![0.0; 3], "PID starts disabled");
+        for field in ["position", "velocity", "effort"] {
+            assert_eq!(numbers(&fresh, field).len(), 3);
+        }
+        assert_eq!(fresh.get("name").unwrap().as_array().unwrap().len(), 3);
+
+        let enabled = call(&mut arm, "/pid_controller/enable", r#"{"data":true}"#);
+        assert_eq!(enabled.values.get("enabled").unwrap().as_bool(), Some(true));
+        assert!(!call(&mut arm, "/pid_controller/enable", r#"{"data":"yes"}"#).result);
+        assert!(arm.pid.enabled);
+
+        arm.run_for(1.25);
+        let stamp = joint_states_message(&arm).get("header").unwrap().get("stamp").unwrap().clone();
+        assert_eq!(stamp.get("sec").unwrap().as_f64(), Some(1.0));
+        assert!((stamp.get("nanosec").unwrap().as_f64().unwrap() - 2.5e8).abs() < 1e7);
+
+        let paused = call(&mut arm, "/arm_sim/pause", r#"{"data":true}"#);
+        assert_eq!(paused.values.get("paused").unwrap().as_bool(), Some(true));
+        let frozen = joint_states_message(&arm);
+        arm.run_for(1.0);
+        assert_eq!(joint_states_message(&arm), frozen, "a paused arm publishes a frozen snapshot");
+        assert_eq!(call(&mut arm, "/arm_sim/pause", "{}").values.get("paused").unwrap().as_bool(), Some(true));
+
+        let reset = call(&mut arm, "/arm_sim/reset", "{}");
+        assert_eq!(numbers(&reset.values, "position"), vec![0.0; 3]);
+        assert_eq!(numbers(&reset.values, "velocity"), vec![0.0; 3]);
+        assert_eq!(joint_states_message(&arm).get("header").unwrap().get("stamp").unwrap().get("sec").unwrap().as_f64(), Some(0.0));
+    }
+
+    #[test]
+    fn joint_trajectory_holds_only_the_final_point_and_ignores_malformed_messages() {
+        let mut arm = Arm::new(2);
+        apply_joint_trajectory(&mut arm, &parse(r#"{"joint_names":["joint1","joint2"],"points":[{"positions":[9,9],"velocities":[9,9]},{"positions":[0.3,-0.5],"velocities":[0.1,0.2]}]}"#).unwrap());
+        assert_eq!((arm.setpoint.clone(), arm.setpoint_velocity.clone()), (vec![0.3, -0.5], vec![0.1, 0.2]));
+
+        for message in [r#"{"points":[{"positions":[1,2]}]}"#, r#"{"points":[{"positions":[1,2],"velocities":[1]}]}"#] {
+            apply_joint_trajectory(&mut arm, &parse(message).unwrap());
+            assert_eq!(arm.setpoint_velocity, vec![0.0, 0.0], "{message}: velocities default to zero");
+        }
+        for message in ["{}", r#"{"points":[]}"#, r#"{"points":[{"positions":[5]}]}"#, r#"{"points":[{"positions":["a","b"]}]}"#] {
+            apply_joint_trajectory(&mut arm, &parse(message).unwrap());
+            assert_eq!(arm.setpoint, vec![1.0, 2.0], "{message} must not change the held setpoint");
+        }
     }
 }

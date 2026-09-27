@@ -137,6 +137,14 @@ impl IkAction {
     /// the `success_hold` dwell timer, and returns feedback plus a result
     /// the instant the goal is reached.
     pub fn tick(&mut self, lengths: &[f64], current_positions: &[f64], sim_time: f64) -> Option<(Feedback, Option<GoalResult>)> {
+        // A `/arm_sim/reset` rewinds simulation time under an active goal;
+        // restart its clocks rather than report negative elapsed/dwell time.
+        if self.goal_start_time.is_some_and(|start| sim_time < start) {
+            self.goal_start_time = Some(sim_time);
+            if let Some(goal) = self.active.as_mut() {
+                goal.dwell_since = None;
+            }
+        }
         let goal_ref = self.active.as_ref()?;
         let target = goal_ref.target;
         let epsilon = goal_ref.epsilon;
@@ -181,95 +189,33 @@ mod tests {
     const LENGTHS: [f64; 2] = [1.0, 1.0];
 
     #[test]
-    fn send_goal_rejects_unreachable_target_without_disturbing_the_active_one() {
+    fn success_hold_needs_continuous_simulated_dwell_and_concludes_exactly_once() {
         let mut action = IkAction::new();
-        let start = [0.0, 0.0];
-        let first = action.send_goal(&LENGTHS, &start, 0.0, 1.0, 0.0, None, None, None).unwrap();
-        let result = action.send_goal(&LENGTHS, &start, 0.0, 10.0, 0.0, None, None, None);
-        assert!(result.is_err());
-        assert!(action.has_active_goal());
-        let (feedback, _) = action.tick(&LENGTHS, &start, 0.0).unwrap();
-        assert_eq!(feedback.goal_id, first.goal_id, "the unreachable request must not replace the active goal");
-    }
-
-    #[test]
-    fn a_second_reachable_goal_preempts_the_first_exactly_once() {
-        let mut action = IkAction::new();
-        let position = [0.0, 0.0];
-        let first = action.send_goal(&LENGTHS, &position, 0.0, 1.0, 0.0, None, None, None).unwrap();
-        assert!(first.preempted.is_none());
-        let second = action.send_goal(&LENGTHS, &position, 1.0, 0.0, 1.0, None, None, None).unwrap();
-        let preempted = second.preempted.expect("a reachable new goal must preempt the old one");
-        assert_eq!(preempted.goal_id, first.goal_id);
-        assert_eq!(preempted.outcome, Outcome::Preempted);
-        assert_ne!(second.goal_id, first.goal_id);
-    }
-
-    #[test]
-    fn cancel_rejects_when_no_goal_is_active_or_the_id_does_not_match() {
-        let mut action = IkAction::new();
-        assert!(action.cancel_goal(None, &LENGTHS, &[0.0, 0.0]).is_err());
-        let sent = action.send_goal(&LENGTHS, &[0.0, 0.0], 0.0, 1.0, 0.0, None, None, None).unwrap();
-        assert!(action.cancel_goal(Some("not-the-goal-id"), &LENGTHS, &[0.0, 0.0]).is_err());
-        assert!(action.has_active_goal());
-        let result = action.cancel_goal(Some(&sent.goal_id), &LENGTHS, &[0.0, 0.0]).unwrap();
-        assert_eq!(result.outcome, Outcome::Preempted);
-        assert!(!action.has_active_goal());
-    }
-
-    #[test]
-    fn zero_success_hold_reaches_on_first_tick_inside_epsilon() {
-        let mut action = IkAction::new();
-        let sent = action.send_goal(&LENGTHS, &[0.0, 0.0], 0.0, 1.0, 0.0, None, Some(0.05), Some(0.0)).unwrap();
-        let solved = sent.positions;
-        let (_, result) = action.tick(&LENGTHS, &solved, 0.1).unwrap();
-        assert_eq!(result.unwrap().outcome, Outcome::Reached);
-    }
-
-    #[test]
-    fn feedback_positions_report_the_commanded_goal_not_the_live_measured_position() {
-        let mut action = IkAction::new();
-        let sent = action.send_goal(&LENGTHS, &[0.0, 0.0], 0.0, 1.0, 0.0, None, None, None).unwrap();
-        let live_position = [0.2, 0.1]; // deliberately not yet at the commanded target
-        let (feedback, _) = action.tick(&LENGTHS, &live_position, 0.0).unwrap();
-        assert_eq!(feedback.positions, sent.positions, "feedback.positions must echo the commanded IK solution");
-        assert_ne!(feedback.positions, live_position, "the live position differs from the commanded goal in this test");
-    }
-
-    #[test]
-    fn success_hold_requires_continuous_in_epsilon_time_and_resets_on_excursion() {
-        let mut action = IkAction::new();
-        let sent = action.send_goal(&LENGTHS, &[0.0, 0.0], 0.0, 1.0, 0.0, None, Some(0.05), Some(1.0)).unwrap();
-        let solved = sent.positions;
         let far = [0.0, 0.0];
+        let sent = action.send_goal(&LENGTHS, &far, 10.0, 1.0, 0.5, None, Some(0.05), Some(1.0)).unwrap();
+        let on_target = sent.positions.clone();
 
-        let (_, result) = action.tick(&LENGTHS, &solved, 0.5).unwrap();
-        assert!(result.is_none(), "0.5s of dwell must not satisfy a 1.0s hold");
-        let (_, result) = action.tick(&LENGTHS, &far, 0.6).unwrap();
-        assert!(result.is_none(), "an excursion outside epsilon must not conclude the goal");
-        // The dwell timer must have reset: re-entering epsilon at t=1.4
-        // starts a fresh dwell window, so only 0.2s in (t=1.6) is still
-        // short of the 1.0s hold.
-        let (_, result) = action.tick(&LENGTHS, &solved, 1.4).unwrap();
-        assert!(result.is_none(), "re-entering epsilon must start a fresh dwell window");
-        let (_, result) = action.tick(&LENGTHS, &solved, 1.6).unwrap();
-        assert!(result.is_none(), "0.2s into the fresh dwell window must still be short of the 1.0s hold");
-        let (_, result) = action.tick(&LENGTHS, &solved, 2.5).unwrap();
-        assert_eq!(result.unwrap().outcome, Outcome::Reached);
-    }
+        let (feedback, result) = action.tick(&LENGTHS, &far, 10.5).unwrap();
+        assert!(result.is_none());
+        assert_eq!((feedback.goal_id.as_str(), feedback.elapsed, &feedback.positions), (sent.goal_id.as_str(), 0.5, &on_target));
+        // The folded-out start pose puts the tip at (2, 0); the target is (1, 0.5).
+        assert!((feedback.distance_remaining - 1.25f64.sqrt()).abs() < 1e-12);
 
-    #[test]
-    fn feedback_reports_distance_remaining_and_simulation_elapsed_time() {
-        let mut action = IkAction::new();
-        action.send_goal(&LENGTHS, &[0.0, 0.0], 10.0, 1.0, 0.0, None, None, None).unwrap();
-        let (feedback, _) = action.tick(&LENGTHS, &[0.0, 0.0], 10.5).unwrap();
-        assert_eq!(feedback.elapsed, 0.5);
-        assert!(feedback.distance_remaining > 0.9, "starting from the origin toward (1,0) almost the whole meter should remain");
-    }
+        for (time, position, concluded) in [(11.0, &on_target, false), (11.8, &on_target, false), (11.9, &far.to_vec(), false), (12.0, &on_target, false), (12.9, &on_target, false), (13.0, &on_target, true)] {
+            let (_, result) = action.tick(&LENGTHS, position, time).unwrap();
+            assert_eq!(result.is_some(), concluded, "t = {time}: an excursion must restart the 1 s dwell");
+            if let Some(result) = result {
+                assert_eq!((result.outcome, result.goal_id.as_str()), (Outcome::Reached, sent.goal_id.as_str()));
+                assert!(result.final_distance < 1e-9);
+            }
+        }
+        assert!(action.tick(&LENGTHS, &on_target, 14.0).is_none(), "a concluded goal publishes nothing more");
 
-    #[test]
-    fn tick_is_a_no_op_without_an_active_goal() {
-        let mut action = IkAction::new();
-        assert!(action.tick(&LENGTHS, &[0.0, 0.0], 0.0).is_none());
+        // A zero hold is a one-shot epsilon check on the first tick inside it.
+        let sent = action.send_goal(&LENGTHS, &far, 20.0, 0.0, 1.5, None, None, Some(0.0)).unwrap();
+        assert_eq!(action.tick(&LENGTHS, &sent.positions, 20.0).unwrap().1.unwrap().outcome, Outcome::Reached);
+        for (epsilon, hold) in [(Some(0.0), None), (Some(-1.0), None), (None, Some(-0.1))] {
+            assert!(action.send_goal(&LENGTHS, &far, 0.0, 1.0, 0.0, None, epsilon, hold).is_err());
+        }
     }
 }

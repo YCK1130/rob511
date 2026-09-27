@@ -36,7 +36,7 @@ All checklist sections (0–10) are complete and verified. Summary:
   with clean process teardown.
 
 Two spec ambiguities were resolved with a documented interpretation (see sections 7 and 9): a
-3-link `/ik/solve` with `phi` omitted defaults it to `0.0`, and `/ik_trial/status`'s "timeout" is
+3-link `/ik/solve` with `phi` omitted treats orientation as free (picking a reachable one), and `/ik_trial/status`'s "timeout" is
 read as the overall trial `duration` elapsing.
 
 ## Development guidelines
@@ -196,8 +196,9 @@ must still echo the current post-request state.
 - [x] Calculate forward kinematics consistently:
   `x = sum(l_i*cos(phi_i))`, `y = sum(l_i*sin(phi_i))`.
 - [x] Ignore `phi` for 2 links; use it as the end-effector absolute orientation for 3 links.
-  (When `phi` is omitted for 3 links, it defaults to `0.0` — the spec marks the field optional
-  without describing the omitted-for-3-link case, and this is the documented interpretation.)
+  (When `phi` is omitted for 3 links, orientation is treated as free and a closed-form `phi`
+  that puts the wrist inside the first two links' reach is chosen, so every position within
+  total reach solves.)
 - [x] Fetch current link lengths on every solve—do not cache parameters.
 - [x] Cleanly reject missing/non-numeric `x` or `y`, over-extended targets, 2-link targets
   inside `abs(l1-l2)`, and 3-link wrist targets outside the first two links' reach.

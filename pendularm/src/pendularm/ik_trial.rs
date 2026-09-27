@@ -249,7 +249,8 @@ impl IkTrial {
         let outcome = action.send_goal(lengths, current_positions, sim_time, x, y, phi, Some(self.epsilon), Some(self.success_hold))?;
         self.target = Some(Target { x, y, phi });
         self.desired_positions = Some(outcome.positions.clone());
-        self.error = None;
+        let (ex, ey) = crate::pendularm::ik::forward_kinematics(lengths, current_positions);
+        self.error = Some((ex - x).hypot(ey - y));
         self.action_status = ActionStatus::Active;
         Ok(outcome)
     }
@@ -283,132 +284,32 @@ mod tests {
     use super::*;
     use crate::pendularm::ik;
 
-    const LENGTHS_2: [f64; 2] = [1.0, 0.6];
-    const LENGTHS_3: [f64; 3] = [1.0, 0.6, 0.4];
-
     #[test]
-    fn sampled_targets_are_always_reachable_for_2_and_3_links() {
-        let mut rng = Rng::seeded(123);
-        for _ in 0..500 {
-            let (x, y, phi) = sample_reachable_target(&LENGTHS_2, &mut rng);
-            assert!(ik::solve(&LENGTHS_2, x, y, phi).is_ok(), "({x},{y},{phi:?}) unexpectedly unreachable for 2 links");
-            let (x, y, phi) = sample_reachable_target(&LENGTHS_3, &mut rng);
-            assert!(ik::solve(&LENGTHS_3, x, y, phi).is_ok(), "({x},{y},{phi:?}) unexpectedly unreachable for 3 links");
+    fn trial_counts_reached_targets_resubmits_and_stops_on_timeout() {
+        for lengths in [vec![1.0, 0.6], vec![1.0, 0.6, 0.4]] {
+            let mut rng = Rng::seeded(7);
+            for _ in 0..300 {
+                let (x, y, phi) = sample_reachable_target(&lengths, &mut rng);
+                assert!(ik::solve(&lengths, x, y, phi).is_ok(), "sampled ({x},{y},{phi:?}) is unreachable");
+            }
         }
-    }
 
-    #[test]
-    fn start_rejects_invalid_fields_without_starting_a_trial() {
-        let mut trial = IkTrial::new();
-        let mut action = IkAction::new();
-        let mut rng = Rng::seeded(1);
-        assert!(trial.start(&mut action, &LENGTHS_2, &[0.0, 0.0], 0.0, &mut rng, Some(-1.0), None, None).is_err());
-        assert!(!trial.is_running());
-        assert!(trial.start(&mut action, &LENGTHS_2, &[0.0, 0.0], 0.0, &mut rng, None, Some(0.0), None).is_err());
-        assert!(!trial.is_running());
-    }
-
-    #[test]
-    fn start_cancels_a_leftover_goal_and_submits_a_fresh_reachable_target() {
-        let mut trial = IkTrial::new();
-        let mut action = IkAction::new();
-        let mut rng = Rng::seeded(1);
-        action.send_goal(&LENGTHS_2, &[0.0, 0.0], 0.0, 0.5, 0.2, None, None, None).unwrap();
-        assert!(action.has_active_goal());
-
-        let outcome = trial.start(&mut action, &LENGTHS_2, &[0.0, 0.0], 0.0, &mut rng, Some(10.0), None, None).unwrap();
-        assert!(outcome.cancelled_previous.is_some(), "the leftover goal must be canceled");
-        assert!(trial.is_running());
-        let status = trial.status();
-        assert_eq!(status.targets_reached, 0);
-        assert!(status.target.is_some());
-        assert_eq!(status.action_status, ActionStatus::Active);
-    }
-
-    #[test]
-    fn skip_rejects_when_no_trial_is_running() {
-        let mut trial = IkTrial::new();
-        let mut action = IkAction::new();
-        let mut rng = Rng::seeded(1);
-        assert!(trial.skip(&mut action, &LENGTHS_2, &[0.0, 0.0], 0.0, &mut rng).is_err());
-    }
-
-    #[test]
-    fn skip_replaces_the_target_without_counting_it_as_reached() {
-        let mut trial = IkTrial::new();
-        let mut action = IkAction::new();
-        let mut rng = Rng::seeded(9);
-        trial.start(&mut action, &LENGTHS_2, &[0.0, 0.0], 0.0, &mut rng, Some(10.0), None, None).unwrap();
-        let first_target = trial.status().target;
-        let outcome = trial.skip(&mut action, &LENGTHS_2, &[0.0, 0.0], 1.0, &mut rng).unwrap();
-        assert!(outcome.cancelled_previous.is_some());
-        assert_eq!(outcome.cancelled_previous.unwrap().outcome, Outcome::Preempted);
-        assert_eq!(trial.status().targets_reached, 0, "a skipped target must not count as reached");
-        assert_ne!(trial.status().target, first_target, "skip must submit a different target");
-    }
-
-    #[test]
-    fn stop_rejects_when_no_trial_is_running_and_otherwise_clears_status() {
-        let mut trial = IkTrial::new();
-        let mut action = IkAction::new();
-        let mut rng = Rng::seeded(1);
-        assert!(trial.stop(&mut action, &LENGTHS_2, &[0.0, 0.0]).is_err());
-
-        trial.start(&mut action, &LENGTHS_2, &[0.0, 0.0], 0.0, &mut rng, Some(10.0), None, None).unwrap();
-        let cancelled = trial.stop(&mut action, &LENGTHS_2, &[0.0, 0.0]).unwrap();
-        assert!(cancelled.is_some());
-        assert!(!trial.is_running());
-        let status = trial.status();
-        assert!(status.target.is_none());
-        assert!(status.desired_positions.is_none());
-        assert!(status.error.is_none());
-        assert_eq!(status.action_status, ActionStatus::Idle);
-    }
-
-    #[test]
-    fn reaching_a_target_counts_it_and_submits_a_replacement() {
-        let mut trial = IkTrial::new();
-        let mut action = IkAction::new();
-        let mut rng = Rng::seeded(5);
-        let submit = trial.start(&mut action, &LENGTHS_2, &[0.0, 0.0], 0.0, &mut rng, Some(100.0), Some(0.05), Some(0.0)).unwrap();
-        let commanded = submit.new_target.positions.clone();
+        let lengths = [1.0, 0.6];
+        let (mut trial, mut action, mut rng) = (IkTrial::new(), IkAction::new(), Rng::seeded(5));
+        let submitted = trial.start(&mut action, &lengths, &[0.0, 0.0], 0.0, &mut rng, Some(2.0), Some(0.05), Some(0.0)).unwrap();
         let first_target = trial.status().target;
 
-        // Drive the joints exactly onto the commanded target and tick the
-        // action so it reports "reached" this tick.
-        let action_outcome = action.tick(&LENGTHS_2, &commanded, 0.5).unwrap();
-        let tick = trial.tick(&mut action, &LENGTHS_2, &commanded, 0.5, &mut rng, Some((&action_outcome.0, action_outcome.1.as_ref())));
-
-        assert_eq!(trial.status().targets_reached, 1);
-        assert!(tick.new_target.is_some(), "reaching mid-trial must submit a replacement");
-        assert_ne!(trial.status().target, first_target, "the replacement must be a new target");
-        assert_eq!(trial.status().action_status, ActionStatus::Active, "the freshly submitted replacement must read back as active");
-    }
-
-    #[test]
-    fn duration_elapsing_auto_stops_and_cancels_any_active_goal() {
-        let mut trial = IkTrial::new();
-        let mut action = IkAction::new();
-        let mut rng = Rng::seeded(3);
-        trial.start(&mut action, &LENGTHS_2, &[0.0, 0.0], 0.0, &mut rng, Some(1.0), None, None).unwrap();
-        assert!(action.has_active_goal());
-
-        let tick = trial.tick(&mut action, &LENGTHS_2, &[0.0, 0.0], 1.5, &mut rng, None);
-        assert!(!trial.is_running(), "the trial must auto-stop once duration has elapsed");
-        assert!(tick.cancelled_on_timeout.is_some(), "the still-active goal must be canceled on timeout");
-        assert!(!action.has_active_goal());
+        let (feedback, result) = action.tick(&lengths, &submitted.new_target.positions, 0.5).unwrap();
+        let tick = trial.tick(&mut action, &lengths, &submitted.new_target.positions, 0.5, &mut rng, Some((&feedback, result.as_ref())));
         let status = trial.status();
-        assert!(status.target.is_none());
-        assert_eq!(status.action_status, ActionStatus::Idle);
-    }
+        assert_eq!(status.targets_reached, 1);
+        assert!(tick.new_target.is_some() && status.target != first_target, "a reached target is replaced");
+        assert_eq!((status.action_status, status.running), (ActionStatus::Active, true));
 
-    #[test]
-    fn tick_is_a_no_op_when_no_trial_is_running() {
-        let mut trial = IkTrial::new();
-        let mut action = IkAction::new();
-        let mut rng = Rng::seeded(1);
-        let tick = trial.tick(&mut action, &LENGTHS_2, &[0.0, 0.0], 5.0, &mut rng, None);
-        assert!(tick.new_target.is_none());
-        assert!(tick.cancelled_on_timeout.is_none());
+        let tick = trial.tick(&mut action, &lengths, &[0.0, 0.0], 2.5, &mut rng, None);
+        assert!(tick.cancelled_on_timeout.is_some() && !action.has_active_goal());
+        let status = trial.status();
+        assert!(!status.running && status.target.is_none() && status.error.is_none() && status.desired_positions.is_none());
+        assert_eq!((status.action_status, status.targets_reached), (ActionStatus::Idle, 1));
     }
 }

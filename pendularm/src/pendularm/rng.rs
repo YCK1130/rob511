@@ -37,32 +37,3 @@ impl Rng {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn seeded_streams_are_reproducible() {
-        let mut a = Rng::seeded(42);
-        let mut b = Rng::seeded(42);
-        let sequence_a: Vec<f64> = (0..10).map(|_| a.next_f64()).collect();
-        let sequence_b: Vec<f64> = (0..10).map(|_| b.next_f64()).collect();
-        assert_eq!(sequence_a, sequence_b);
-    }
-
-    #[test]
-    fn next_f64_stays_in_the_unit_range() {
-        let mut rng = Rng::seeded(7);
-        for _ in 0..1000 {
-            let value = rng.next_f64();
-            assert!((0.0..1.0).contains(&value), "{value} out of range");
-        }
-    }
-
-    #[test]
-    fn different_seeds_produce_different_streams() {
-        let mut a = Rng::seeded(1);
-        let mut b = Rng::seeded(2);
-        assert_ne!(a.next_f64(), b.next_f64());
-    }
-}

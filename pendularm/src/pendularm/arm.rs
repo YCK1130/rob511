@@ -5,7 +5,18 @@
 
 use crate::pendularm::integration::{self, Integrator, State};
 
-const INTEGRAL_LIMIT: f64 = 20.0;
+/// Anti-windup bound on each joint's integral (rad*s). Large enough that
+/// even a modest `ki` can build the effort to hold a heavy arm against
+/// gravity, small enough that windup cannot run away.
+const INTEGRAL_LIMIT: f64 = 100.0;
+/// Starting gains, so enabling the controller without tuning it first
+/// still holds the default arm. Callers are expected to retune.
+const DEFAULT_KP: f64 = 150.0;
+const DEFAULT_KI: f64 = 80.0;
+const DEFAULT_KD: f64 = 30.0;
+/// At most this many physics steps per [`Arm::run_for`] call; beyond it the
+/// simulation falls behind real time rather than stalling the loop.
+const MAX_STEPS_PER_RUN: usize = 5_000;
 
 #[derive(Debug, Clone)]
 pub struct Parameters {
@@ -38,7 +49,7 @@ pub struct Pid {
 }
 
 impl Pid {
-    fn new(links: usize) -> Self { Self { enabled: false, kp: vec![0.0; links], ki: vec![0.0; links], kd: vec![0.0; links], integral: vec![0.0; links] } }
+    fn new(links: usize) -> Self { Self { enabled: false, kp: vec![DEFAULT_KP; links], ki: vec![DEFAULT_KI; links], kd: vec![DEFAULT_KD; links], integral: vec![0.0; links] } }
     pub fn reset(&mut self) { self.integral.fill(0.0); }
     pub fn set_enabled(&mut self, enabled: bool) { if enabled && !self.enabled { self.reset(); } self.enabled = enabled; }
     fn effort(&mut self, setpoint: &[f64], setpoint_velocity: &[f64], position: &[f64], velocity: &[f64], dt: f64) -> Vec<f64> {
@@ -64,17 +75,20 @@ pub struct Arm {
     pub time: f64,
     pub timestep: f64,
     pub integrator: Integrator,
+    /// Wall-clock time handed to [`Arm::run_for`] not yet consumed by a
+    /// whole physics step.
+    unsimulated: f64,
 }
 
 impl Arm {
     pub fn new(links: usize) -> Self {
         let zeros = vec![0.0; links];
-        Self { params: Parameters::new(links), position: zeros.clone(), velocity: zeros.clone(), effort: zeros.clone(), setpoint: zeros.clone(), setpoint_velocity: zeros.clone(), pid: Pid::new(links), paused: false, time: 0.0, timestep: 0.005, integrator: Integrator::Rk4 }
+        Self { params: Parameters::new(links), position: zeros.clone(), velocity: zeros.clone(), effort: zeros.clone(), setpoint: zeros.clone(), setpoint_velocity: zeros.clone(), pid: Pid::new(links), paused: false, time: 0.0, timestep: 0.001, integrator: Integrator::Rk4, unsimulated: 0.0 }
     }
     pub fn links(&self) -> usize { self.position.len() }
     pub fn reset(&mut self) {
         self.position.fill(0.0); self.velocity.fill(0.0); self.effort.fill(0.0);
-        self.setpoint.fill(0.0); self.setpoint_velocity.fill(0.0); self.pid.reset(); self.time = 0.0;
+        self.setpoint.fill(0.0); self.setpoint_velocity.fill(0.0); self.pid.reset(); self.time = 0.0; self.unsimulated = 0.0;
     }
     /// Applies `kp`, `ki`, and `kd` independently, like [`Arm::set_parameters`]:
     /// a rejected array is left unchanged while any other, valid array in the
@@ -143,6 +157,21 @@ impl Arm {
         self.setpoint.clone_from_slice(position);
         if velocity.len() == self.links() { self.setpoint_velocity.clone_from_slice(velocity); } else { self.setpoint_velocity.fill(0.0); }
         Ok(())
+    }
+    /// Advances simulation time by `wall_seconds` of real time, in whole
+    /// `timestep` steps, so the simulated clock tracks the wall clock no
+    /// matter how the timestep compares to the caller's tick rate. Paused
+    /// time is discarded, not replayed on resume.
+    pub fn run_for(&mut self, wall_seconds: f64) {
+        if self.paused { self.unsimulated = 0.0; return; }
+        self.unsimulated += wall_seconds;
+        let mut steps = 0;
+        while self.unsimulated >= self.timestep && steps < MAX_STEPS_PER_RUN {
+            self.advance();
+            self.unsimulated -= self.timestep;
+            steps += 1;
+        }
+        if steps == MAX_STEPS_PER_RUN { self.unsimulated = 0.0; }
     }
     pub fn advance(&mut self) {
         if self.paused { return; }
@@ -222,16 +251,196 @@ fn coriolis(params: &Parameters, q: &[f64], qdot: &[f64]) -> Vec<f64> {
 pub(crate) fn absolute_angles(q:&[f64])->Vec<f64>{let mut running=0.0;q.iter().map(|angle|{running+=angle;running}).collect()}
 fn solve(mut a:Vec<Vec<f64>>,mut b:Vec<f64>)->Option<Vec<f64>>{let n=b.len();for column in 0..n{let pivot=(column..n).max_by(|&x,&y|a[x][column].abs().partial_cmp(&a[y][column].abs()).unwrap())?;if a[pivot][column].abs()<1e-12{return None;}a.swap(column,pivot);b.swap(column,pivot);let scale=a[column][column];for j in column..n{a[column][j]/=scale;}b[column]/=scale;for row in 0..n{if row!=column{let f=a[row][column];for j in column..n{a[row][j]-=f*a[column][j];}b[row]-=f*b[column];}}}Some(b)}
 
-#[cfg(test)] mod tests { use super::*;
-    #[test] fn gravity_accelerates_a_horizontal_unpowered_arm(){let arm=Arm::new(2);let a=acceleration(&arm.params,&[0.0,0.0],&[0.0,0.0],&[0.0,0.0],0.0);assert!(a[0].abs()>1e-6||a[1].abs()>1e-6);}
-    #[test] fn pause_and_reset_have_documented_state_semantics(){let mut arm=Arm::new(2);arm.position[0]=1.0;arm.velocity[0]=2.0;arm.time=3.0;arm.paused=true;arm.advance();assert_eq!(arm.time,3.0);arm.reset();assert_eq!(arm.time,0.0);assert_eq!(arm.position,vec![0.0,0.0]);assert_eq!(arm.velocity,vec![0.0,0.0]);}
-    #[test] fn enabling_pid_clears_its_integral(){let mut arm=Arm::new(2);arm.pid.enabled=true;let _=arm.pid.effort(&[1.0,1.0],&[0.0,0.0],&[0.0,0.0],&[0.0,0.0],1.0);arm.pid.enabled=false;arm.pid.set_enabled(true);assert_eq!(arm.pid.integral,vec![0.0,0.0]);}
-    #[test] fn invalid_parameters_do_not_overwrite_valid_or_existing_values(){let mut arm=Arm::new(2);let result=arm.set_parameters(Some(4.0),Some(vec![2.0,3.0]),Some(vec![1.0]));assert!(result.is_err());assert_eq!(arm.params.gravity,4.0);assert_eq!(arm.params.masses,vec![2.0,3.0]);assert_eq!(arm.params.lengths,vec![1.0,1.0]);}
-    #[test] fn set_integrator_applies_valid_fields_and_rejects_invalid_ones_independently(){let mut arm=Arm::new(2);assert!(arm.set_integrator(Some("midpoint"),Some(0.01)).is_ok());assert_eq!(arm.integrator,Integrator::Midpoint);assert_eq!(arm.timestep,0.01);let result=arm.set_integrator(Some("bogus"),Some(0.02));assert!(result.is_err());assert_eq!(arm.integrator,Integrator::Midpoint,"an unknown method must not change the current one");assert_eq!(arm.timestep,0.02,"a valid timestep in the same request must still apply");let result=arm.set_integrator(Some("rk4"),Some(-1.0));assert!(result.is_err());assert_eq!(arm.integrator,Integrator::Rk4,"a valid method in the same request must still apply");assert_eq!(arm.timestep,0.02,"a non-positive timestep must not change the current one");}
-    #[test] fn effort_equal_to_gravity_load_yields_zero_acceleration_at_rest_for_2_and_3_links(){for links in [2,3]{let arm=Arm::new(links);let mut q=vec![0.0;links];q[0]=-std::f64::consts::FRAC_PI_2;let g=gravity_load(&arm.params,&q);let a=acceleration(&arm.params,&q,&vec![0.0;links],&g,0.0);assert!(a.iter().all(|x|x.abs()<1e-9),"{links}-link arm: {a:?}");}}
-    #[test] fn one_joints_motion_couples_into_every_other_joint_for_2_and_3_links(){for links in [2,3]{let arm=Arm::new(links);let q=vec![0.3;links];let mut qdot=vec![0.0;links];qdot[0]=2.0;let c=coriolis(&arm.params,&q,&qdot);assert!(c.iter().skip(1).any(|x|x.abs()>1e-9),"{links}-link arm: {c:?}");}}
-    #[test] fn pid_converges_to_a_commanded_setpoint_under_gravity(){let mut arm=Arm::new(2);arm.set_gains(Some(vec![60.0,60.0]),Some(vec![5.0,5.0]),Some(vec![12.0,12.0])).unwrap();arm.pid.set_enabled(true);arm.set_setpoint(&[0.4,-0.3],&[0.0,0.0]).unwrap();arm.timestep=0.001;for _ in 0..40_000{arm.advance();}for i in 0..2{assert!((arm.position[i]-arm.setpoint[i]).abs()<0.02,"joint {i} did not converge: {} vs {}",arm.position[i],arm.setpoint[i]);assert!(arm.velocity[i].abs()<0.05,"joint {i} did not settle: velocity {}",arm.velocity[i]);}}
-    #[test] fn a_large_timestep_is_not_artificially_stabilized(){let mut arm=Arm::new(2);arm.integrator=Integrator::Euler;arm.timestep=5.0;arm.position[0]=0.1;arm.advance();arm.advance();assert!(arm.position[0].abs()>1.0,"expected forward Euler to visibly overshoot at this timestep, got {}",arm.position[0]);}
-    #[test] fn apply_impulse_kicks_the_end_effector_toward_the_pushed_direction(){let mut arm=Arm::new(2);arm.apply_impulse(0.0,1.0).unwrap();assert_ne!(arm.velocity,vec![0.0,0.0]);let jacobian=end_effector_jacobian(&arm.params,&arm.position);let tip_vy:f64=jacobian.iter().zip(&arm.velocity).map(|((_,dy),v)|dy*v).sum();assert!(tip_vy>0.0,"pushing +y should move the tip in +y, got tip vy={tip_vy}");}
-    #[test] fn apply_impulse_rejects_non_finite_force(){let mut arm=Arm::new(2);assert!(arm.apply_impulse(f64::NAN,0.0).is_err());assert!(arm.apply_impulse(0.0,f64::INFINITY).is_err());}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Deterministic spread of joint configurations for property checks.
+    fn poses(links: usize) -> Vec<Vec<f64>> {
+        (0..12).map(|k| (0..links).map(|j| ((k * 7 + j * 3) as f64 * 0.61).sin() * 2.5).collect()).collect()
+    }
+
+    fn potential_energy(params: &Parameters, q: &[f64]) -> f64 {
+        let phi = absolute_angles(q);
+        let mut base_y = 0.0;
+        (0..q.len()).map(|i| {
+            let com_y = base_y + 0.5 * params.lengths[i] * phi[i].sin();
+            base_y += params.lengths[i] * phi[i].sin();
+            params.masses[i] * params.gravity * com_y
+        }).sum()
+    }
+
+    fn total_energy(params: &Parameters, q: &[f64], qdot: &[f64]) -> f64 {
+        let m = mass_matrix(params, q);
+        let kinetic: f64 = (0..q.len()).map(|i| (0..q.len()).map(|j| 0.5 * qdot[i] * m[i][j] * qdot[j]).sum::<f64>()).sum();
+        kinetic + potential_energy(params, q)
+    }
+
+    /// Runs `seconds` of simulation in 60 Hz ticks, the way the node does.
+    fn run_ticks(arm: &mut Arm, seconds: f64) {
+        for _ in 0..(seconds * 60.0).round() as usize {
+            arm.run_for(1.0 / 60.0);
+        }
+    }
+
+    fn uneven_params(links: usize) -> Parameters {
+        Parameters { gravity: 9.81, masses: vec![1.3, 0.8, 0.5][..links].to_vec(), lengths: vec![1.1, 0.7, 0.4][..links].to_vec() }
+    }
+
+    #[test]
+    fn mass_matrix_is_symmetric_positive_definite_and_gravity_is_the_potential_gradient() {
+        for links in [2, 3] {
+            let params = uneven_params(links);
+            for q in poses(links) {
+                let m = mass_matrix(&params, &q);
+                for i in 0..links {
+                    for j in 0..links {
+                        assert!((m[i][j] - m[j][i]).abs() < 1e-12);
+                    }
+                }
+                // Positive definite: every leading principal minor is positive.
+                assert!(m[0][0] > 0.0 && m[0][0] * m[1][1] - m[0][1] * m[1][0] > 0.0);
+                let g = gravity_load(&params, &q);
+                for axis in 0..links {
+                    let (mut plus, mut minus) = (q.clone(), q.clone());
+                    plus[axis] += 1e-6;
+                    minus[axis] -= 1e-6;
+                    let gradient = (potential_energy(&params, &plus) - potential_energy(&params, &minus)) / 2e-6;
+                    assert!((g[axis] - gradient).abs() < 1e-5, "{links}-link G[{axis}] = {} but dV/dq = {gradient}", g[axis]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn unpowered_arm_swings_from_reset_and_conserves_energy_for_2_and_3_links() {
+        // Energy conservation of the free (tau = 0) motion only holds when
+        // M, C and G are mutually consistent, so it checks all three at once.
+        for links in [2, 3] {
+            let mut arm = Arm::new(links);
+            arm.params = uneven_params(links);
+            let start = total_energy(&arm.params, &arm.position, &arm.velocity);
+            arm.timestep = 0.001;
+            let mut lowest = 0.0_f64;
+            for _ in 0..3000 {
+                arm.advance();
+                lowest = lowest.min(arm.position[0]);
+            }
+            assert!(lowest < -0.5, "{links}-link arm should fall from the horizontal reset pose");
+            assert!(arm.effort.iter().all(|&e| e == 0.0));
+            let end = total_energy(&arm.params, &arm.position, &arm.velocity);
+            assert!((end - start).abs() < 5e-3, "{links}-link energy drifted {start} -> {end}");
+        }
+    }
+
+    #[test]
+    fn joints_are_dynamically_coupled_and_three_links_couple_more_than_two() {
+        // Spin joint 1 alone from rest-free gravity: every other joint must
+        // feel it through M's off-diagonal and the Coriolis term.
+        let mut coupling = Vec::new();
+        for links in [2, 3] {
+            let mut params = Parameters::new(links);
+            params.gravity = 0.0;
+            let q = vec![0.4; links];
+            let mut qdot = vec![0.0; links];
+            qdot[0] = 2.0;
+            let mut tau = vec![0.0; links];
+            tau[0] = 1.0;
+            let a = acceleration(&params, &q, &qdot, &tau, 0.0);
+            assert!(a[1..].iter().all(|x| x.abs() > 1e-3), "{links}-link: {a:?}");
+            coupling.push(a[1..].iter().map(|x| x.abs()).sum::<f64>());
+        }
+        assert!(coupling[1] > coupling[0], "3-link coupling {coupling:?} should exceed 2-link");
+    }
+
+    #[test]
+    fn pid_holds_a_setpoint_under_gravity_with_effort_equal_to_gravity_load() {
+        for links in [2, 3] {
+            let mut arm = Arm::new(links);
+            let target: Vec<f64> = [0.6, -0.4, 0.3][..links].to_vec();
+            arm.set_setpoint(&target, &[]).unwrap();
+            arm.pid.set_enabled(true);
+            run_ticks(&mut arm, 12.0);
+            let load = gravity_load(&arm.params, &arm.position);
+            for i in 0..links {
+                assert!((arm.position[i] - target[i]).abs() < 1e-3, "{links}-link joint {i}: {:?}", arm.position);
+                assert!(arm.velocity[i].abs() < 1e-3, "{links}-link velocity {:?}", arm.velocity);
+                assert!((arm.effort[i] - load[i]).abs() < 0.05, "{links}-link effort {:?} vs load {load:?}", arm.effort);
+            }
+        }
+    }
+
+    #[test]
+    fn integral_is_cleared_by_reenable_and_reset_but_kept_across_gain_changes() {
+        let mut arm = Arm::new(2);
+        assert!(!arm.pid.enabled);
+        arm.pid.set_enabled(true);
+        arm.set_setpoint(&[1.0, 1.0], &[]).unwrap();
+        arm.run_for(0.5);
+        let accumulated = arm.pid.integral.clone();
+        assert!(accumulated.iter().all(|&i| i != 0.0));
+
+        arm.set_gains(Some(vec![1.0, 1.0]), None, None).unwrap();
+        assert_eq!(arm.pid.integral, accumulated, "changing gains must not touch the integral");
+        arm.pid.set_enabled(true);
+        assert_eq!(arm.pid.integral, accumulated, "enable while already enabled is not a re-enable");
+
+        arm.pid.set_enabled(false);
+        arm.pid.set_enabled(true);
+        assert_eq!(arm.pid.integral, vec![0.0, 0.0]);
+
+        arm.run_for(0.5);
+        arm.reset();
+        assert_eq!(arm.pid.integral, vec![0.0, 0.0]);
+        assert_eq!((arm.position.clone(), arm.velocity.clone(), arm.setpoint.clone(), arm.time), (vec![0.0; 2], vec![0.0; 2], vec![0.0; 2], 0.0));
+        // Reset leaves the controller at home: with the reset pose as its
+        // setpoint and gravity off, it has nothing to correct.
+        arm.params.gravity = 0.0;
+        arm.run_for(1.0);
+        assert!(arm.position.iter().all(|q| q.abs() < 1e-12));
+    }
+
+    #[test]
+    fn simulation_clock_tracks_wall_time_and_freezes_while_paused() {
+        let mut arm = Arm::new(2);
+        arm.timestep = 0.004;
+        for _ in 0..60 {
+            arm.run_for(1.0 / 60.0);
+        }
+        assert!((arm.time - 1.0).abs() < 0.005, "one wall second should be one simulated second, got {}", arm.time);
+
+        arm.paused = true;
+        let (time, position) = (arm.time, arm.position.clone());
+        arm.pid.set_enabled(true);
+        arm.run_for(1.0);
+        assert_eq!((arm.time, &arm.position, &arm.pid.integral), (time, &position, &vec![0.0, 0.0]));
+        arm.paused = false;
+        arm.run_for(0.1);
+        assert!((arm.time - time - 0.1).abs() < 0.005, "paused time must not be replayed on resume");
+
+        // A timestep longer than a tick still advances at real-time pace.
+        arm.timestep = 0.05;
+        let before = arm.time;
+        for _ in 0..60 {
+            arm.run_for(1.0 / 60.0);
+        }
+        assert!((arm.time - before - 1.0).abs() < 0.06);
+    }
+
+    #[test]
+    fn an_aggressive_loop_at_a_huge_timestep_visibly_diverges() {
+        let mut stable = Arm::new(2);
+        let mut unstable = Arm::new(2);
+        for arm in [&mut stable, &mut unstable] {
+            arm.set_gains(Some(vec![500.0; 2]), Some(vec![0.0; 2]), Some(vec![50.0; 2])).unwrap();
+            arm.pid.set_enabled(true);
+            arm.set_setpoint(&[0.5, 0.5], &[]).unwrap();
+        }
+        stable.timestep = 0.001;
+        unstable.timestep = 0.2;
+        run_ticks(&mut stable, 5.0);
+        run_ticks(&mut unstable, 5.0);
+        assert!(stable.position.iter().all(|q| q.is_finite() && q.abs() < 2.0));
+        assert!(unstable.position.iter().any(|q| !q.is_finite() || q.abs() > 100.0), "{:?}", unstable.position);
+    }
 }

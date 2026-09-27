@@ -15,7 +15,7 @@ use std::io::Write;
 use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 const ADDR: &str = "127.0.0.1:9095";
 /// A reference publish rate for `/joint_states`; the contract does not
@@ -85,12 +85,15 @@ fn spawn_control_loop(state: Arc<Mutex<SimState>>, writer: Arc<Mutex<TcpStream>>
     thread::spawn(move || {
         let period = Duration::from_secs_f64(1.0 / CONTROL_HZ);
         let mut next_tick = Instant::now();
+        let mut last_tick = next_tick;
         loop {
             let mut payloads = Vec::new();
             {
                 let mut state = state.lock().unwrap();
-                state.arm.advance();
-                payloads.push(NodeClient::publish_message("/joint_states", &arm_service::joint_states_message(&state.arm, wall_clock_stamp())));
+                let now = Instant::now();
+                state.arm.run_for((now - last_tick).as_secs_f64());
+                last_tick = now;
+                payloads.push(NodeClient::publish_message("/joint_states", &arm_service::joint_states_message(&state.arm)));
 
                 let SimState { arm, ik_action, ik_trial, rng } = &mut *state;
                 let action_outcome = ik_action.tick(&arm.params.lengths, &arm.position, arm.time);
@@ -127,11 +130,6 @@ fn spawn_control_loop(state: Arc<Mutex<SimState>>, writer: Arc<Mutex<TcpStream>>
             }
         }
     });
-}
-
-fn wall_clock_stamp() -> (i64, i64) {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
-    (now.as_secs() as i64, now.subsec_nanos() as i64)
 }
 
 fn run_message_loop(mut client: NodeClient, state: Arc<Mutex<SimState>>) {
@@ -189,10 +187,13 @@ fn handle_service_call(client: &NodeClient, state: &Arc<Mutex<SimState>>, messag
         _ => None,
     };
     if let Some(outcome) = outcome {
-        client.service_response(service, call_id, outcome.response.result, outcome.response.status, outcome.response.values);
+        // Publish first: the broker relays these to subscribers before it
+        // forwards the response, so a caller already holds e.g. the
+        // preempted goal's `/ik_action/result` when its call returns.
         for (topic, payload) in outcome.publishes {
             client.publish(topic, &payload);
         }
+        client.service_response(service, call_id, outcome.response.result, outcome.response.status, outcome.response.values);
         return;
     }
 

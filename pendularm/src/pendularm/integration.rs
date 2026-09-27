@@ -82,7 +82,12 @@ where
             let a0 = acceleration(time, state);
             let mid = combine(state, dt * 0.5, &a0, dt * 0.5);
             let amid = acceleration(time + dt * 0.5, &mid);
-            combine(state, dt, &amid, dt)
+            // The full step uses the midpoint's velocity *and* acceleration.
+            state
+                .iter()
+                .zip(mid.iter().zip(&amid))
+                .map(|(s, (m, a))| State { position: s.position + m.velocity * dt, velocity: s.velocity + a * dt })
+                .collect()
         }
         Integrator::Verlet => {
             let a0 = acceleration(time, state);
@@ -211,26 +216,26 @@ impl ExpressionParser {
 
     // * and / are left-associative.
     fn parse_product(&mut self) -> Result<Expr, String> {
-        let mut left = self.parse_unary()?;
+        let mut left = self.parse_power()?;
         loop {
             let op = if self.consume('*') { '*' } else if self.consume('/') { '/' } else { break };
-            left = Expr::Binary { op, left: Box::new(left), right: Box::new(self.parse_unary()?) };
+            left = Expr::Binary { op, left: Box::new(left), right: Box::new(self.parse_power()?) };
         }
         Ok(left)
     }
 
-    // ^ is right-associative. Its right side is unary, so `2^-2` works.
+    // ^ is right-associative: `2^3^2` is `2^(3^2)`.
     fn parse_power(&mut self) -> Result<Expr, String> {
-        let left = self.parse_atom()?;
+        let left = self.parse_unary()?;
         if self.consume('^') {
-            Ok(Expr::Binary { op: '^', left: Box::new(left), right: Box::new(self.parse_unary()?) })
+            Ok(Expr::Binary { op: '^', left: Box::new(left), right: Box::new(self.parse_power()?) })
         } else { Ok(left) }
     }
 
-    // Unary minus is lower precedence than exponentiation, so `-t^2` means
-    // `-(t^2)`, while recursive parsing still permits `--t`.
+    // The spec ranks unary minus *above* `^` (just below atoms), so `-t^2`
+    // is `(-t)^2`, and `2^-t` still parses because `^`'s operand is unary.
     fn parse_unary(&mut self) -> Result<Expr, String> {
-        if self.consume('-') { Ok(Expr::UnaryMinus(Box::new(self.parse_unary()?))) } else { self.parse_power() }
+        if self.consume('-') { Ok(Expr::UnaryMinus(Box::new(self.parse_unary()?))) } else { self.parse_atom() }
     }
 
     fn parse_atom(&mut self) -> Result<Expr, String> {
@@ -286,45 +291,76 @@ impl ExpressionParser {
 mod tests {
     use super::*;
 
-    fn near(actual: f64, expected: f64, tolerance: f64) {
-        assert!((actual - expected).abs() <= tolerance, "expected {expected}, got {actual}");
+    fn eval(input: &str, t: f64) -> f64 {
+        Expression::parse(input).unwrap_or_else(|e| panic!("{input:?}: {e}")).evaluate(t)
+    }
+
+    fn run(method: Integrator, f: impl Fn(f64) -> f64, dt: f64, steps: usize) -> State {
+        let mut state = State { position: 0.0, velocity: 0.0 };
+        for k in 0..steps {
+            state = step(method, k as f64 * dt, state, dt, |t, _, _| f(t));
+        }
+        state
     }
 
     #[test]
-    fn parser_honors_precedence_associativity_and_functions() {
-        near(Expression::parse("-t^2 + 3*t - 1").unwrap().evaluate(2.0), 1.0, 1e-12);
-        near(Expression::parse("2^3^2").unwrap().evaluate(0.0), 512.0, 1e-12);
-        near(Expression::parse("sin(t) + sqrt(4) + abs(-3) + ln(exp(1))").unwrap().evaluate(0.0), 6.0, 1e-12);
+    fn parser_follows_the_specified_precedence_and_associativity() {
+        let cases = [
+            ("t^2 + 3*t - 1", 2.0, 9.0),
+            ("-t + 1", 2.0, -1.0),
+            ("-t^2", 2.0, 4.0), // unary minus binds tighter than ^
+            ("2^3^2", 0.0, 512.0),
+            ("2^-1", 0.0, 0.5),
+            ("10 - 4 - 3", 0.0, 3.0),
+            ("16 / 4 / 2", 0.0, 2.0),
+            ("2 + 3 * 4", 0.0, 14.0),
+            ("2 * 3 ^ 2", 0.0, 18.0),
+            ("(2 + 3) * -(4)", 0.0, -20.0),
+            ("--t", 3.0, 3.0),
+            (" 1.5e1 + .5 ", 0.0, 15.5),
+            ("sin(t)^2 + cos(t)^2", 0.7, 1.0),
+            ("tan(0) + exp(0) + sqrt(9) + ln(exp(2)) + abs(-4)", 0.0, 10.0),
+        ];
+        for (input, t, expected) in cases {
+            assert!((eval(input, t) - expected).abs() < 1e-12, "{input:?} at t={t} gave {}", eval(input, t));
+        }
+        assert!(eval("sqrt(t)", -1.0).is_nan(), "domain errors are allowed to produce NaN");
     }
 
     #[test]
-    fn parser_rejects_malformed_input() {
-        for input in ["", "()", "sin(t", "wat(t)", "1 2", "t!", "sin t", "1e"] {
+    fn parser_rejects_malformed_expressions() {
+        for input in ["", "   ", "(", "(t", "t)", "()", "sin(t", "sin t", "sin", "x", "foo(t)", "1 2", "t t", "2t", "t +", "* t", "t ^", "t $ 1", "1e", "t,1"] {
             assert!(Expression::parse(input).is_err(), "{input:?} unexpectedly parsed");
         }
     }
 
     #[test]
-    fn solvers_evaluate_time_at_their_actual_substages() {
-        let initial = State { position: 0.0, velocity: 0.0 };
-        let acceleration = |time: f64, _: f64, _: f64| time;
-        let midpoint = step(Integrator::Midpoint, 0.0, initial, 1.0, acceleration);
-        let verlet = step(Integrator::Verlet, 0.0, initial, 1.0, acceleration);
-        let rk4 = step(Integrator::Rk4, 0.0, initial, 1.0, acceleration);
-        // The first midpoint stage sees zero acceleration at t=0, but the
-        // second must see f(0.5)=0.5. A frozen-time implementation returns
-        // zero velocity here.
-        near(midpoint.velocity, 0.5, 1e-12);
-        near(verlet.velocity, 0.5, 1e-12);
-        near(rk4.position, 1.0 / 6.0, 1e-12);
+    fn every_substage_is_evaluated_at_its_own_time() {
+        // f = 1 (x = t^2/2): all but Euler are exact in one step. A midpoint
+        // that advances position with the start velocity lands at 0, not 0.5.
+        let constant = |_: f64| 1.0;
+        let expected = [(Integrator::Euler, 0.0), (Integrator::Midpoint, 0.5), (Integrator::Verlet, 0.5), (Integrator::Rk4, 0.5)];
+        for (method, position) in expected {
+            let state = run(method, constant, 1.0, 1);
+            assert!((state.position - position).abs() < 1e-12 && (state.velocity - 1.0).abs() < 1e-12, "{method:?}: {state:?}");
+        }
+        // f = t: a frozen-time implementation sees zero acceleration all step.
+        let ramp = |t: f64| t;
+        assert!((run(Integrator::Midpoint, ramp, 1.0, 1).velocity - 0.5).abs() < 1e-12);
+        assert!((run(Integrator::Verlet, ramp, 1.0, 1).velocity - 0.5).abs() < 1e-12);
+        let rk4 = run(Integrator::Rk4, ramp, 1.0, 1);
+        assert!((rk4.position - 1.0 / 6.0).abs() < 1e-12 && (rk4.velocity - 0.5).abs() < 1e-12);
     }
 
     #[test]
-    fn rk4_is_more_accurate_than_euler_for_smooth_forcing() {
-        let initial = State { position: 0.0, velocity: 0.0 };
-        let acceleration = |time: f64, _: f64, _: f64| time;
-        let euler = step(Integrator::Euler, 0.0, initial, 1.0, acceleration);
-        let rk4 = step(Integrator::Rk4, 0.0, initial, 1.0, acceleration);
-        assert!((rk4.position - 1.0 / 6.0).abs() < (euler.position - 1.0 / 6.0).abs());
+    fn higher_order_methods_beat_euler_against_closed_forms() {
+        // f = t -> x = t^3/6; f = sin(t) -> x = t - sin(t).
+        let cases: [(fn(f64) -> f64, fn(f64) -> f64); 2] = [(|t| t, |t| t.powi(3) / 6.0), (|t| t.sin(), |t| t - t.sin())];
+        for (f, exact) in cases {
+            let error = |method| (run(method, f, 0.1, 20).position - exact(2.0)).abs();
+            let (euler, midpoint, verlet, rk4) = (error(Integrator::Euler), error(Integrator::Midpoint), error(Integrator::Verlet), error(Integrator::Rk4));
+            assert!(midpoint < euler / 10.0 && verlet < euler / 10.0, "euler {euler}, midpoint {midpoint}, verlet {verlet}");
+            assert!(rk4 < 1e-6 && rk4 < midpoint, "rk4 {rk4}");
+        }
     }
 }

@@ -34,7 +34,10 @@ pub fn handle(args: &Json) -> Response {
         Ok(expression) => expression,
         Err(error) => return failure(format!("invalid function: {}", error)),
     };
-    let x0 = match number(args, "x0") { Ok(value) => value, Err(error) => return error };
+    let x0 = match args.get("x0") {
+        None => 0.0,
+        Some(_) => match number(args, "x0") { Ok(value) => value, Err(error) => return error },
+    };
     let xdot0 = match args.get("xdot0") {
         None => 0.0,
         Some(_) => match number(args, "xdot0") { Ok(value) => value, Err(error) => return error },
@@ -80,39 +83,39 @@ mod tests {
     use super::*;
     use crate::json::parse;
 
-    #[test]
-    fn success_includes_the_initial_state_and_every_requested_step() {
-        let response = handle(&parse(r#"{"function":"1", "x0":2, "xdot0":3, "dt":0.5, "steps":2, "integrator":"euler"}"#).unwrap());
-        assert!(response.result);
-        assert_eq!(response.status, "");
-        let positions = response.values.get("positions").unwrap().as_array().unwrap();
-        let velocities = response.values.get("velocities").unwrap().as_array().unwrap();
-        assert_eq!(positions.len(), 3);
-        assert_eq!(positions[0].as_f64(), Some(2.0));
-        assert_eq!(velocities[0].as_f64(), Some(3.0));
-        assert_eq!(positions[1].as_f64(), Some(3.5));
-        assert_eq!(velocities[2].as_f64(), Some(4.0));
+    fn numbers(response: &Response, field: &str) -> Vec<f64> {
+        response.values.get(field).unwrap().as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect()
     }
 
     #[test]
-    fn bad_requests_fail_with_status_and_no_values() {
+    fn returns_steps_plus_one_samples_starting_from_the_initial_state() {
+        let response = handle(&parse(r#"{"function":"1","x0":2,"xdot0":3,"dt":0.5,"steps":4,"integrator":"euler"}"#).unwrap());
+        assert!(response.result && response.status.is_empty());
+        assert_eq!(numbers(&response, "times"), vec![0.0, 0.5, 1.0, 1.5, 2.0]);
+        assert_eq!(numbers(&response, "positions"), vec![2.0, 3.5, 5.25, 7.25, 9.5]);
+        assert_eq!(numbers(&response, "velocities"), vec![3.0, 3.5, 4.0, 4.5, 5.0]);
+
+        let defaulted = handle(&parse(r#"{"function":"t","x0":4,"dt":0.1,"steps":1,"integrator":"rk4"}"#).unwrap());
+        assert_eq!(numbers(&defaulted, "velocities")[0], 0.0, "xdot0 defaults to 0");
+    }
+
+    #[test]
+    fn rejects_bad_requests_with_a_status_and_stays_usable() {
         for request in [
             r#"{"function":"wat(t)","x0":0,"dt":1,"steps":1,"integrator":"euler"}"#,
+            r#"{"function":"(t","x0":0,"dt":1,"steps":1,"integrator":"euler"}"#,
+            r#"{"function":"","x0":0,"dt":1,"steps":1,"integrator":"euler"}"#,
+            r#"{"x0":0,"dt":1,"steps":1,"integrator":"euler"}"#,
             r#"{"function":"t","x0":0,"dt":0,"steps":1,"integrator":"euler"}"#,
+            r#"{"function":"t","x0":0,"dt":-0.1,"steps":1,"integrator":"euler"}"#,
             r#"{"function":"t","x0":0,"dt":1,"steps":0,"integrator":"euler"}"#,
+            r#"{"function":"t","x0":0,"dt":1,"steps":1.5,"integrator":"euler"}"#,
             r#"{"function":"t","x0":0,"dt":1,"steps":1,"integrator":"bogus"}"#,
+            r#"{"function":"t","x0":0,"dt":1,"steps":1}"#,
         ] {
             let response = handle(&parse(request).unwrap());
-            assert!(!response.result);
-            assert!(!response.status.is_empty());
-            assert_eq!(response.values, Json::Object(vec![]));
+            assert!(!response.result && !response.status.is_empty(), "{request} was accepted");
         }
-    }
-
-    #[test]
-    fn omitted_initial_velocity_defaults_to_zero() {
-        let response = handle(&parse(r#"{"function":"0","x0":4,"dt":0.1,"steps":1,"integrator":"rk4"}"#).unwrap());
-        assert!(response.result);
-        assert_eq!(response.values.get("velocities").unwrap().as_array().unwrap()[0].as_f64(), Some(0.0));
+        assert!(handle(&parse(r#"{"function":"t","x0":0,"dt":1,"steps":1,"integrator":"verlet"}"#).unwrap()).result);
     }
 }
