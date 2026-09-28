@@ -6,7 +6,7 @@
 //! of holding a reference to `Arm`, so it stays testable on its own and
 //! never risks reading stale state.
 
-use crate::pendularm::ik;
+use crate::ik;
 
 /// The request-level goal defaults used when `epsilon`/`success_hold` are
 /// omitted. The contract requires *some* documented default; it does not
@@ -60,6 +60,20 @@ struct Goal {
     dwell_since: Option<f64>,
 }
 
+/// Applies the documented defaults to a goal's optional `epsilon` and
+/// `success_hold`, rejecting values outside their allowed ranges.
+pub fn goal_options(epsilon: Option<f64>, success_hold: Option<f64>) -> Result<(f64, f64), &'static str> {
+    let epsilon = epsilon.unwrap_or(DEFAULT_EPSILON);
+    if !(epsilon.is_finite() && epsilon > 0.0) {
+        return Err("'epsilon' must be positive");
+    }
+    let success_hold = success_hold.unwrap_or(DEFAULT_SUCCESS_HOLD);
+    if !(success_hold.is_finite() && success_hold >= 0.0) {
+        return Err("'success_hold' must be non-negative");
+    }
+    Ok((epsilon, success_hold))
+}
+
 pub struct SendGoalOutcome {
     pub goal_id: String,
     pub positions: Vec<f64>,
@@ -83,39 +97,27 @@ impl IkAction {
         self.active.is_some()
     }
 
-    /// Solves the target through [`ik::solve`], and on success preempts any
-    /// currently active goal (returned as `preempted` so the caller can
-    /// publish its result) before adopting the new one. An unreachable
-    /// target is rejected with the active goal left untouched.
-    #[allow(clippy::too_many_arguments)]
+    /// Adopts `target` with its IK `solution` (from `/ik/solve`), preempting
+    /// any currently active goal (returned as `preempted` so the caller can
+    /// publish its result). `epsilon`/`success_hold` come from
+    /// [`goal_options`], so an invalid request never reaches this point and
+    /// the active goal is left untouched.
     pub fn send_goal(
         &mut self,
         lengths: &[f64],
         current_positions: &[f64],
         sim_time: f64,
-        x: f64,
-        y: f64,
-        phi: Option<f64>,
-        epsilon: Option<f64>,
-        success_hold: Option<f64>,
-    ) -> Result<SendGoalOutcome, &'static str> {
-        let epsilon = epsilon.unwrap_or(DEFAULT_EPSILON);
-        if !(epsilon.is_finite() && epsilon > 0.0) {
-            return Err("'epsilon' must be positive");
-        }
-        let success_hold = success_hold.unwrap_or(DEFAULT_SUCCESS_HOLD);
-        if !(success_hold.is_finite() && success_hold >= 0.0) {
-            return Err("'success_hold' must be non-negative");
-        }
-        let target = Target { x, y, phi };
-        let positions = nearest_equivalent(&ik::solve(lengths, x, y, phi)?, current_positions);
-
+        target: Target,
+        solution: &[f64],
+        (epsilon, success_hold): (f64, f64),
+    ) -> SendGoalOutcome {
+        let positions = nearest_equivalent(solution, current_positions);
         let preempted = self.active.take().map(|goal| Self::result_for(&goal, lengths, current_positions, Outcome::Preempted));
         self.next_id += 1;
         let goal_id = format!("goal-{}", self.next_id);
         self.active = Some(Goal { id: goal_id.clone(), target, positions: positions.clone(), epsilon, success_hold, dwell_since: None });
         self.goal_start_time = Some(sim_time);
-        Ok(SendGoalOutcome { goal_id, positions, preempted })
+        SendGoalOutcome { goal_id, positions, preempted }
     }
 
     /// Preempts the active goal. Rejects when no goal is active, or when
@@ -199,12 +201,20 @@ mod tests {
 
     const LENGTHS: [f64; 2] = [1.0, 1.0];
 
+    /// What the `ik_action` node does per `send_goal`: validate options,
+    /// solve (there via `/ik/solve`), then adopt.
+    fn send(action: &mut IkAction, current: &[f64], sim_time: f64, x: f64, y: f64, epsilon: Option<f64>, success_hold: Option<f64>) -> Result<SendGoalOutcome, &'static str> {
+        let options = goal_options(epsilon, success_hold)?;
+        let solution = ik::solve(&LENGTHS, x, y, None)?;
+        Ok(action.send_goal(&LENGTHS, current, sim_time, Target { x, y, phi: None }, &solution, options))
+    }
+
     #[test]
     fn goals_are_commanded_the_short_way_round_from_the_current_pose() {
         let mut action = IkAction::new();
         // (-1.2, -0.8) solves to q1 ~ -3.32; from q1 = 1.84 the short way is q1 + 2pi.
         let current = [1.84, 2.0];
-        let sent = action.send_goal(&LENGTHS, &current, 0.0, -1.2, -0.8, None, None, None).unwrap();
+        let sent = send(&mut action, &current, 0.0, -1.2, -0.8, None, None).unwrap();
         for (q, c) in sent.positions.iter().zip(current) {
             assert!((q - c).abs() <= std::f64::consts::PI, "{:?} is not the nearest equivalent of {current:?}", sent.positions);
         }
@@ -216,7 +226,7 @@ mod tests {
     fn success_hold_needs_continuous_simulated_dwell_and_concludes_exactly_once() {
         let mut action = IkAction::new();
         let far = [0.0, 0.0];
-        let sent = action.send_goal(&LENGTHS, &far, 10.0, 1.0, 0.5, None, Some(0.05), Some(1.0)).unwrap();
+        let sent = send(&mut action, &far, 10.0, 1.0, 0.5, Some(0.05), Some(1.0)).unwrap();
         let on_target = sent.positions.clone();
 
         let (feedback, result) = action.tick(&LENGTHS, &far, 10.5).unwrap();
@@ -236,10 +246,10 @@ mod tests {
         assert!(action.tick(&LENGTHS, &on_target, 14.0).is_none(), "a concluded goal publishes nothing more");
 
         // A zero hold is a one-shot epsilon check on the first tick inside it.
-        let sent = action.send_goal(&LENGTHS, &far, 20.0, 0.0, 1.5, None, None, Some(0.0)).unwrap();
+        let sent = send(&mut action, &far, 20.0, 0.0, 1.5, None, Some(0.0)).unwrap();
         assert_eq!(action.tick(&LENGTHS, &sent.positions, 20.0).unwrap().1.unwrap().outcome, Outcome::Reached);
         for (epsilon, hold) in [(Some(0.0), None), (Some(-1.0), None), (None, Some(-0.1))] {
-            assert!(action.send_goal(&LENGTHS, &far, 0.0, 1.0, 0.0, None, epsilon, hold).is_err());
+            assert!(send(&mut action, &far, 0.0, 1.0, 0.0, epsilon, hold).is_err());
         }
     }
 }

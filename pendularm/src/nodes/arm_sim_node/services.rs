@@ -1,18 +1,20 @@
-//! rosbridge service-contract adapter for state owned by [`Arm`].
+//! The `arm_sim` node's JSON contract: `/arm_sim/*` and `/pid_controller/*`
+//! requests and responses, plus the `/joint_states` and `/joint_trajectory`
+//! messages.
 //!
 //! This module only parses JSON requests and shapes JSON responses; every
 //! validation rule and state transition lives on `Arm` itself, so it stays
 //! testable without a socket.
 
+use crate::arm::Arm;
 use crate::json::Json;
-use crate::pendularm::arm::Arm;
-use crate::pendularm::integration_service::Response;
+use crate::services::{numbers_json, ok, optional_number, parse_numbers, rejected, ServiceResult};
 
 /// Dispatches one `arm_sim`/`pid_controller` service call. Returns `None` for
 /// a service name this module does not own, so the caller can try other
 /// handlers (or report "unknown service") without this module needing to
 /// know about them.
-pub fn handle(arm: &mut Arm, service: &str, args: &Json) -> Option<Response> {
+pub fn handle(arm: &mut Arm, service: &str, args: &Json) -> Option<ServiceResult> {
     match service {
         "/arm_sim/set_params" => Some(set_params(arm, args)),
         "/arm_sim/set_integrator" => Some(set_integrator(arm, args)),
@@ -24,18 +26,6 @@ pub fn handle(arm: &mut Arm, service: &str, args: &Json) -> Option<Response> {
         "/arm_sim/set_effort_limit" => Some(set_effort_limit(arm, args)),
         _ => None,
     }
-}
-
-fn ok(values: Json) -> Response {
-    Response { result: true, status: String::new(), values }
-}
-
-fn rejected(status: impl Into<String>, values: Json) -> Response {
-    Response { result: false, status: status.into(), values }
-}
-
-fn number_array(values: &[f64]) -> Json {
-    Json::Array(values.iter().copied().map(Json::Number).collect())
 }
 
 /// `joint1`, `joint2`, ... naming used for both `/joint_states.name` and (by
@@ -59,9 +49,37 @@ pub fn joint_states_message(arm: &Arm) -> Json {
             ]),
         ),
         ("name", Json::Array(joint_names(arm.links()))),
-        ("position", number_array(&arm.position)),
-        ("velocity", number_array(&arm.velocity)),
-        ("effort", number_array(&arm.effort)),
+        ("position", numbers_json(&arm.position)),
+        ("velocity", numbers_json(&arm.velocity)),
+        ("effort", numbers_json(&arm.effort)),
+    ])
+}
+
+/// Joint positions and simulation time (from `header.stamp`) of one
+/// `/joint_states` message -- the subscriber-side decoder.
+pub fn parse_joint_state(message: &Json) -> Option<(Vec<f64>, f64)> {
+    let positions = parse_numbers(message.get("position")?)?;
+    let stamp = message.get("header")?.get("stamp")?;
+    let time = stamp.get("sec")?.as_f64()? + stamp.get("nanosec")?.as_f64()? * 1e-9;
+    Some((positions, time))
+}
+
+/// A `/joint_trajectory` holding one point at `positions` with zero
+/// velocity -- the publisher-side encoder.
+pub fn joint_trajectory_message(positions: &[f64]) -> Json {
+    let zero_stamp = || Json::obj(vec![("sec", Json::Number(0.0)), ("nanosec", Json::Number(0.0))]);
+    Json::obj(vec![
+        ("header", Json::obj(vec![("stamp", zero_stamp()), ("frame_id", Json::String(String::new()))])),
+        ("joint_names", Json::Array(joint_names(positions.len()))),
+        (
+            "points",
+            Json::Array(vec![Json::obj(vec![
+                ("positions", numbers_json(positions)),
+                ("velocities", numbers_json(&vec![0.0; positions.len()])),
+                ("accelerations", Json::Array(vec![])),
+                ("time_from_start", zero_stamp()),
+            ])]),
+        ),
     ])
 }
 
@@ -87,18 +105,6 @@ pub fn apply_joint_trajectory(arm: &mut Arm, message: &Json) {
     let _ = arm.set_setpoint(&positions, &velocities);
 }
 
-/// A present-but-invalid field is an error; an absent field is `Ok(None)`.
-fn optional_f64(args: &Json, field: &str) -> Result<Option<f64>, String> {
-    match args.get(field) {
-        None => Ok(None),
-        Some(value) => value
-            .as_f64()
-            .filter(|value| value.is_finite())
-            .map(Some)
-            .ok_or_else(|| format!("'{}' must be a finite number", field)),
-    }
-}
-
 fn optional_f64_array(args: &Json, field: &str) -> Result<Option<Vec<f64>>, String> {
     match args.get(field) {
         None => Ok(None),
@@ -116,9 +122,15 @@ fn optional_f64_array(args: &Json, field: &str) -> Result<Option<Vec<f64>>, Stri
 fn params_values(arm: &Arm) -> Json {
     Json::obj(vec![
         ("gravity", Json::Number(arm.params.gravity)),
-        ("masses", number_array(&arm.params.masses)),
-        ("lengths", number_array(&arm.params.lengths)),
+        ("masses", numbers_json(&arm.params.masses)),
+        ("lengths", numbers_json(&arm.params.lengths)),
     ])
+}
+
+/// The `lengths` echoed by an `/arm_sim/set_params` response -- the
+/// client-side half of that service, for nodes that query the arm.
+pub fn parse_lengths(values: &Json) -> Option<Vec<f64>> {
+    parse_numbers(values.get("lengths")?)
 }
 
 /// Splits a per-field parse into the value to apply (a malformed field is
@@ -132,16 +144,16 @@ fn field<T>(parsed: Result<Option<T>, String>, errors: &mut Vec<String>) -> Opti
 }
 
 /// Combines parse errors with the domain validation result into one response.
-fn finish(mut errors: Vec<String>, applied: Result<(), &'static str>, values: Json) -> Response {
+fn finish(mut errors: Vec<String>, applied: Result<(), &'static str>, values: Json) -> ServiceResult {
     if let Err(error) = applied {
         errors.push(error.to_string());
     }
     if errors.is_empty() { ok(values) } else { rejected(errors.join("; "), values) }
 }
 
-fn set_params(arm: &mut Arm, args: &Json) -> Response {
+fn set_params(arm: &mut Arm, args: &Json) -> ServiceResult {
     let mut errors = Vec::new();
-    let gravity = field(optional_f64(args, "gravity"), &mut errors);
+    let gravity = field(optional_number(args, "gravity"), &mut errors);
     let masses = field(optional_f64_array(args, "masses"), &mut errors);
     let lengths = field(optional_f64_array(args, "lengths"), &mut errors);
     let applied = arm.set_parameters(gravity, masses, lengths);
@@ -152,7 +164,7 @@ fn integrator_values(arm: &Arm) -> Json {
     Json::obj(vec![("method", Json::String(arm.integrator.name().into())), ("timestep", Json::Number(arm.timestep))])
 }
 
-fn set_integrator(arm: &mut Arm, args: &Json) -> Response {
+fn set_integrator(arm: &mut Arm, args: &Json) -> ServiceResult {
     let mut errors = Vec::new();
     let method = field(
         match args.get("method") {
@@ -161,12 +173,12 @@ fn set_integrator(arm: &mut Arm, args: &Json) -> Response {
         },
         &mut errors,
     );
-    let timestep = field(optional_f64(args, "timestep"), &mut errors);
+    let timestep = field(optional_number(args, "timestep"), &mut errors);
     let applied = arm.set_integrator(method, timestep);
     finish(errors, applied, integrator_values(arm))
 }
 
-fn pause(arm: &mut Arm, args: &Json) -> Response {
+fn pause(arm: &mut Arm, args: &Json) -> ServiceResult {
     match args.get("data") {
         None => ok(Json::obj(vec![("paused", Json::Bool(arm.paused))])),
         Some(value) => match value.as_bool() {
@@ -179,12 +191,12 @@ fn pause(arm: &mut Arm, args: &Json) -> Response {
     }
 }
 
-fn reset(arm: &mut Arm) -> Response {
+fn reset(arm: &mut Arm) -> ServiceResult {
     arm.reset();
-    ok(Json::obj(vec![("position", number_array(&arm.position)), ("velocity", number_array(&arm.velocity))]))
+    ok(Json::obj(vec![("position", numbers_json(&arm.position)), ("velocity", numbers_json(&arm.velocity))]))
 }
 
-fn pid_enable(arm: &mut Arm, args: &Json) -> Response {
+fn pid_enable(arm: &mut Arm, args: &Json) -> ServiceResult {
     match args.get("data") {
         None => ok(Json::obj(vec![("enabled", Json::Bool(arm.pid.enabled))])),
         Some(value) => match value.as_bool() {
@@ -198,10 +210,10 @@ fn pid_enable(arm: &mut Arm, args: &Json) -> Response {
 }
 
 fn gains_values(arm: &Arm) -> Json {
-    Json::obj(vec![("kp", number_array(&arm.pid.kp)), ("ki", number_array(&arm.pid.ki)), ("kd", number_array(&arm.pid.kd))])
+    Json::obj(vec![("kp", numbers_json(&arm.pid.kp)), ("ki", numbers_json(&arm.pid.ki)), ("kd", numbers_json(&arm.pid.kd))])
 }
 
-fn pid_set_gains(arm: &mut Arm, args: &Json) -> Response {
+fn pid_set_gains(arm: &mut Arm, args: &Json) -> ServiceResult {
     let mut errors = Vec::new();
     let kp = field(optional_f64_array(args, "kp"), &mut errors);
     let ki = field(optional_f64_array(args, "ki"), &mut errors);
@@ -214,15 +226,15 @@ fn pid_set_gains(arm: &mut Arm, args: &Json) -> Response {
 /// [`Arm::apply_impulse`]. Kept in this same dispatch table purely for
 /// implementation convenience; the standalone `pendulum-visualizer` tool is
 /// this service's only client.
-fn apply_force(arm: &mut Arm, args: &Json) -> Response {
-    let parsed = optional_f64(args, "fx").and_then(|fx| optional_f64(args, "fy").map(|fy| (fx, fy)));
+fn apply_force(arm: &mut Arm, args: &Json) -> ServiceResult {
+    let parsed = optional_number(args, "fx").and_then(|fx| optional_number(args, "fy").map(|fy| (fx, fy)));
     let (fx, fy) = match parsed {
         Ok((fx, fy)) => (fx.unwrap_or(0.0), fy.unwrap_or(0.0)),
-        Err(error) => return rejected(error, Json::obj(vec![("velocity", number_array(&arm.velocity))])),
+        Err(error) => return rejected(error, Json::obj(vec![("velocity", numbers_json(&arm.velocity))])),
     };
     match arm.apply_impulse(fx, fy) {
-        Ok(()) => ok(Json::obj(vec![("velocity", number_array(&arm.velocity))])),
-        Err(error) => rejected(error, Json::obj(vec![("velocity", number_array(&arm.velocity))])),
+        Ok(()) => ok(Json::obj(vec![("velocity", numbers_json(&arm.velocity))])),
+        Err(error) => rejected(error, Json::obj(vec![("velocity", numbers_json(&arm.velocity))])),
     }
 }
 
@@ -235,7 +247,7 @@ fn effort_limit_values(arm: &Arm) -> Json {
 /// [`Arm::set_effort_limit`]. `{"max_effort": [limit | null, ...]}` sets
 /// per-joint torque limits, `{"max_effort": null}` clears them all, and `{}`
 /// reads them back.
-fn set_effort_limit(arm: &mut Arm, args: &Json) -> Response {
+fn set_effort_limit(arm: &mut Arm, args: &Json) -> ServiceResult {
     let parsed = match args.get("max_effort") {
         None => return ok(effort_limit_values(arm)),
         Some(Json::Null) => Ok(vec![None; arm.links()]),
@@ -258,9 +270,19 @@ fn set_effort_limit(arm: &mut Arm, args: &Json) -> Response {
 mod tests {
     use super::*;
     use crate::json::parse;
-    use crate::pendularm::integration::Integrator;
+    use crate::integration::Integrator;
 
-    fn call(arm: &mut Arm, service: &str, args: &str) -> Response {
+    #[test]
+    fn topic_encoders_round_trip_through_their_decoders() {
+        let mut arm = Arm::new(2);
+        arm.time = 2.5;
+        assert_eq!(parse_joint_state(&joint_states_message(&arm)), Some((arm.position.clone(), 2.5)));
+        apply_joint_trajectory(&mut arm, &joint_trajectory_message(&[0.3, -0.4]));
+        assert_eq!((arm.setpoint.as_slice(), arm.setpoint_velocity.as_slice()), (&[0.3, -0.4][..], &[0.0, 0.0][..]));
+        assert_eq!(parse_lengths(&parse(r#"{"gravity":9.81,"lengths":[1,0.5]}"#).unwrap()), Some(vec![1.0, 0.5]));
+    }
+
+    fn call(arm: &mut Arm, service: &str, args: &str) -> ServiceResult {
         handle(arm, service, &parse(args).unwrap()).unwrap()
     }
 

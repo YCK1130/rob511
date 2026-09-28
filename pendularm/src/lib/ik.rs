@@ -5,7 +5,7 @@
 //! caller responsibility rather than something this module could get wrong
 //! by caching.
 
-use crate::pendularm::arm::absolute_angles;
+use crate::arm::absolute_angles;
 
 /// Absorbs floating-point rounding at exact reach boundaries, which the
 /// contract requires treating as reachable.
