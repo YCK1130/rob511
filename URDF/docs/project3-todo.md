@@ -31,9 +31,9 @@ links from `/xform_world` 0.87 s after start. A clean `make build` takes 2 s.
 | 7 | `robot_world_state_publisher` node | done |
 | 8 | Runtime wiring and checkpoint gate | done (not yet submitted) |
 | 9 | Final: joint-state FK, topic behavior, global pose | done |
-| 10 | `joint_state_publisher` (demo) | todo |
-| 11 | `finite_state_machine` (demo) | todo |
-| 12 | Viewer, video, portfolio page | todo |
+| 10 | `joint_state_publisher` (demo) | done |
+| 11 | `finite_state_machine` (demo) | done |
+| 12 | Viewer, video, portfolio page | viewer done; video and page todo |
 | 13 | Submission | todo |
 
 ## Target layout

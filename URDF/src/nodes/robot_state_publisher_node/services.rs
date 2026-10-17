@@ -3,7 +3,6 @@ use crate::kinematics::{joint_edges, JointPositions};
 use crate::msgs::{parse_joint_state, tf_message, Stamp};
 use crate::urdf::{parse_robot, Robot};
 
-pub const ROBOT_DESCRIPTION: &str = "robot_description";
 pub const DESCRIPTION_STATUS: &str = "/robot_state_publisher/description_status";
 
 #[derive(Debug, Clone, PartialEq)]

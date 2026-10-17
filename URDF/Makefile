@@ -1,8 +1,8 @@
 CARGO := cargo
 RUN_NODES := param_server robot_state_publisher robot_world_state_publisher
-DEMO_NODES := $(RUN_NODES)
+DEMO_NODES := $(RUN_NODES) joint_state_publisher finite_state_machine
 
-.PHONY: build run demo launch clean test
+.PHONY: build run demo launch clean test viewer
 
 build:
 	$(CARGO) build --release --locked --offline
@@ -24,3 +24,6 @@ clean:
 
 test:
 	$(CARGO) test --release --locked --offline
+
+viewer:
+	$(CARGO) run --release --locked --offline --manifest-path viewer/bridge/Cargo.toml

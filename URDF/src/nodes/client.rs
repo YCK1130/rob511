@@ -12,6 +12,8 @@ use std::time::Duration;
 pub const HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(3);
 pub const SERVICE_TIMEOUT: Duration = Duration::from_secs(5);
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(2);
+pub const DEMO_HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(10);
+pub const RECONNECT_DELAY: Duration = Duration::from_secs(1);
 
 pub enum Inbound<'a> {
     Call { service: &'a str, id: Json, args: Json },

@@ -131,10 +131,43 @@ pub fn parse_joint_state(message: &Json) -> Option<JointState> {
     Some(JointState { stamp: Stamp::of_message(message).unwrap_or(Stamp::ZERO), positions: pairs })
 }
 
+pub fn joint_trajectory_message(targets: &[(String, f64)]) -> Json {
+    let names = targets.iter().map(|(name, _)| Json::String(name.clone())).collect();
+    let positions = targets.iter().map(|(_, q)| Json::Number(*q)).collect();
+    let point = Json::obj(vec![
+        ("positions", Json::Array(positions)),
+        ("velocities", Json::Array(vec![])),
+        ("accelerations", Json::Array(vec![])),
+        ("time_from_start", Stamp::ZERO.to_json()),
+    ]);
+    Json::obj(vec![("joint_names", Json::Array(names)), ("points", Json::Array(vec![point]))])
+}
+
+pub fn parse_joint_trajectory(message: &Json) -> Option<Vec<(String, f64)>> {
+    let names = message.get("joint_names")?.as_array()?;
+    let positions = message.get("points")?.as_array()?.last()?.get("positions")?.as_array()?;
+    Some(
+        names
+            .iter()
+            .zip(positions)
+            .filter_map(|(name, q)| Some((name.as_str()?.to_string(), q.as_f64().filter(|q| q.is_finite())?)))
+            .collect(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::json::parse;
+
+    #[test]
+    fn joint_trajectory_uses_the_last_point() {
+        let targets = vec![("a".to_string(), 0.5), ("b".to_string(), -1.0)];
+        assert_eq!(parse_joint_trajectory(&parse(&joint_trajectory_message(&targets).to_string()).unwrap()), Some(targets));
+        let message = parse(r#"{"joint_names":["a","b"],"points":[{"positions":[1,2]},{"positions":[3,"x"]}]}"#).unwrap();
+        assert_eq!(parse_joint_trajectory(&message), Some(vec![("a".to_string(), 3.0)]));
+        assert_eq!(parse_joint_trajectory(&parse(r#"{"joint_names":["a"],"points":[]}"#).unwrap()), None);
+    }
 
     fn sample_edges() -> Vec<Edge> {
         vec![

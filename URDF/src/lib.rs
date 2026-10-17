@@ -1,4 +1,6 @@
 pub mod broker;
+#[path = "lib/fsm.rs"]
+pub mod fsm;
 #[path = "lib/json.rs"]
 pub mod json;
 #[path = "lib/kinematics.rs"]
@@ -8,6 +10,8 @@ pub mod msgs;
 pub mod nodes;
 pub mod server;
 pub mod services;
+#[path = "lib/servo.rs"]
+pub mod servo;
 #[path = "lib/transform.rs"]
 pub mod transform;
 #[path = "lib/urdf.rs"]

@@ -1,0 +1,2565 @@
+{
+ "initial_state": "tuck",
+ "states": [
+  {
+   "name": "tuck",
+   "target": {
+    "joint_names": [
+     "left_waist",
+     "left_shoulder",
+     "left_elbow",
+     "left_forearm_roll",
+     "left_wrist_angle",
+     "left_wrist_rotate",
+     "left_gripper",
+     "left_left_finger",
+     "left_right_finger",
+     "right_waist",
+     "right_shoulder",
+     "right_elbow",
+     "right_forearm_roll",
+     "right_wrist_angle",
+     "right_wrist_rotate",
+     "right_gripper",
+     "right_left_finger",
+     "right_right_finger"
+    ],
+    "positions": [
+     0.0,
+     -1.8,
+     1.55,
+     0.0,
+     0.8,
+     0.0,
+     0.0,
+     0.021,
+     -0.021,
+     -0.0,
+     -1.8,
+     1.55,
+     -0.0,
+     0.8,
+     -0.0,
+     -0.0,
+     0.021,
+     -0.021
+    ]
+   },
+   "epsilon": 0.05,
+   "transitions": [
+    {
+     "name": "to_tuck",
+     "next_state": "tuck"
+    },
+    {
+     "name": "to_rise_up",
+     "next_state": "rise_up"
+    },
+    {
+     "name": "to_look_around",
+     "next_state": "look_around"
+    },
+    {
+     "name": "to_ready",
+     "next_state": "ready"
+    },
+    {
+     "name": "to_sway_left",
+     "next_state": "sway_left"
+    },
+    {
+     "name": "to_sway_right",
+     "next_state": "sway_right"
+    },
+    {
+     "name": "to_build_up",
+     "next_state": "build_up"
+    },
+    {
+     "name": "to_groove_left",
+     "next_state": "groove_left"
+    },
+    {
+     "name": "to_groove_right",
+     "next_state": "groove_right"
+    },
+    {
+     "name": "to_dip_down",
+     "next_state": "dip_down"
+    },
+    {
+     "name": "to_spin_out",
+     "next_state": "spin_out"
+    },
+    {
+     "name": "to_spin_back",
+     "next_state": "spin_back"
+    },
+    {
+     "name": "to_reach_up",
+     "next_state": "reach_up"
+    },
+    {
+     "name": "to_head_shake_left",
+     "next_state": "head_shake_left"
+    },
+    {
+     "name": "to_head_shake_right",
+     "next_state": "head_shake_right"
+    },
+    {
+     "name": "to_wave_out",
+     "next_state": "wave_out"
+    },
+    {
+     "name": "to_wave_in",
+     "next_state": "wave_in"
+    },
+    {
+     "name": "to_wag_left",
+     "next_state": "wag_left"
+    },
+    {
+     "name": "to_wag_right",
+     "next_state": "wag_right"
+    },
+    {
+     "name": "to_point",
+     "next_state": "point"
+    }
+   ]
+  },
+  {
+   "name": "rise_up",
+   "target": {
+    "joint_names": [
+     "left_waist",
+     "left_shoulder",
+     "left_elbow",
+     "left_forearm_roll",
+     "left_wrist_angle",
+     "left_wrist_rotate",
+     "left_gripper",
+     "left_left_finger",
+     "left_right_finger",
+     "right_waist",
+     "right_shoulder",
+     "right_elbow",
+     "right_forearm_roll",
+     "right_wrist_angle",
+     "right_wrist_rotate",
+     "right_gripper",
+     "right_left_finger",
+     "right_right_finger"
+    ],
+    "positions": [
+     0.1,
+     -0.2,
+     -1.4,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.057,
+     -0.057,
+     -0.1,
+     -0.2,
+     -1.4,
+     -0.0,
+     0.0,
+     -0.0,
+     -0.0,
+     0.057,
+     -0.057
+    ]
+   },
+   "epsilon": 0.05,
+   "transitions": [
+    {
+     "name": "to_tuck",
+     "next_state": "tuck"
+    },
+    {
+     "name": "to_rise_up",
+     "next_state": "rise_up"
+    },
+    {
+     "name": "to_look_around",
+     "next_state": "look_around"
+    },
+    {
+     "name": "to_ready",
+     "next_state": "ready"
+    },
+    {
+     "name": "to_sway_left",
+     "next_state": "sway_left"
+    },
+    {
+     "name": "to_sway_right",
+     "next_state": "sway_right"
+    },
+    {
+     "name": "to_build_up",
+     "next_state": "build_up"
+    },
+    {
+     "name": "to_groove_left",
+     "next_state": "groove_left"
+    },
+    {
+     "name": "to_groove_right",
+     "next_state": "groove_right"
+    },
+    {
+     "name": "to_dip_down",
+     "next_state": "dip_down"
+    },
+    {
+     "name": "to_spin_out",
+     "next_state": "spin_out"
+    },
+    {
+     "name": "to_spin_back",
+     "next_state": "spin_back"
+    },
+    {
+     "name": "to_reach_up",
+     "next_state": "reach_up"
+    },
+    {
+     "name": "to_head_shake_left",
+     "next_state": "head_shake_left"
+    },
+    {
+     "name": "to_head_shake_right",
+     "next_state": "head_shake_right"
+    },
+    {
+     "name": "to_wave_out",
+     "next_state": "wave_out"
+    },
+    {
+     "name": "to_wave_in",
+     "next_state": "wave_in"
+    },
+    {
+     "name": "to_wag_left",
+     "next_state": "wag_left"
+    },
+    {
+     "name": "to_wag_right",
+     "next_state": "wag_right"
+    },
+    {
+     "name": "to_point",
+     "next_state": "point"
+    }
+   ]
+  },
+  {
+   "name": "look_around",
+   "target": {
+    "joint_names": [
+     "left_waist",
+     "left_shoulder",
+     "left_elbow",
+     "left_forearm_roll",
+     "left_wrist_angle",
+     "left_wrist_rotate",
+     "left_gripper",
+     "left_left_finger",
+     "left_right_finger",
+     "right_waist",
+     "right_shoulder",
+     "right_elbow",
+     "right_forearm_roll",
+     "right_wrist_angle",
+     "right_wrist_rotate",
+     "right_gripper",
+     "right_left_finger",
+     "right_right_finger"
+    ],
+    "positions": [
+     0.5,
+     0.0,
+     -0.6,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.035,
+     -0.035,
+     0.5,
+     0.0,
+     -0.6,
+     -0.0,
+     0.0,
+     -0.0,
+     -0.0,
+     0.035,
+     -0.035
+    ]
+   },
+   "epsilon": 0.05,
+   "transitions": [
+    {
+     "name": "to_tuck",
+     "next_state": "tuck"
+    },
+    {
+     "name": "to_rise_up",
+     "next_state": "rise_up"
+    },
+    {
+     "name": "to_look_around",
+     "next_state": "look_around"
+    },
+    {
+     "name": "to_ready",
+     "next_state": "ready"
+    },
+    {
+     "name": "to_sway_left",
+     "next_state": "sway_left"
+    },
+    {
+     "name": "to_sway_right",
+     "next_state": "sway_right"
+    },
+    {
+     "name": "to_build_up",
+     "next_state": "build_up"
+    },
+    {
+     "name": "to_groove_left",
+     "next_state": "groove_left"
+    },
+    {
+     "name": "to_groove_right",
+     "next_state": "groove_right"
+    },
+    {
+     "name": "to_dip_down",
+     "next_state": "dip_down"
+    },
+    {
+     "name": "to_spin_out",
+     "next_state": "spin_out"
+    },
+    {
+     "name": "to_spin_back",
+     "next_state": "spin_back"
+    },
+    {
+     "name": "to_reach_up",
+     "next_state": "reach_up"
+    },
+    {
+     "name": "to_head_shake_left",
+     "next_state": "head_shake_left"
+    },
+    {
+     "name": "to_head_shake_right",
+     "next_state": "head_shake_right"
+    },
+    {
+     "name": "to_wave_out",
+     "next_state": "wave_out"
+    },
+    {
+     "name": "to_wave_in",
+     "next_state": "wave_in"
+    },
+    {
+     "name": "to_wag_left",
+     "next_state": "wag_left"
+    },
+    {
+     "name": "to_wag_right",
+     "next_state": "wag_right"
+    },
+    {
+     "name": "to_point",
+     "next_state": "point"
+    }
+   ]
+  },
+  {
+   "name": "ready",
+   "target": {
+    "joint_names": [
+     "left_waist",
+     "left_shoulder",
+     "left_elbow",
+     "left_forearm_roll",
+     "left_wrist_angle",
+     "left_wrist_rotate",
+     "left_gripper",
+     "left_left_finger",
+     "left_right_finger",
+     "right_waist",
+     "right_shoulder",
+     "right_elbow",
+     "right_forearm_roll",
+     "right_wrist_angle",
+     "right_wrist_rotate",
+     "right_gripper",
+     "right_left_finger",
+     "right_right_finger"
+    ],
+    "positions": [
+     0.15,
+     0.2,
+     -0.2,
+     0.0,
+     0.2,
+     0.0,
+     0.0,
+     0.057,
+     -0.057,
+     -0.15,
+     0.2,
+     -0.2,
+     -0.0,
+     0.2,
+     -0.0,
+     -0.0,
+     0.057,
+     -0.057
+    ]
+   },
+   "epsilon": 0.05,
+   "transitions": [
+    {
+     "name": "to_tuck",
+     "next_state": "tuck"
+    },
+    {
+     "name": "to_rise_up",
+     "next_state": "rise_up"
+    },
+    {
+     "name": "to_look_around",
+     "next_state": "look_around"
+    },
+    {
+     "name": "to_ready",
+     "next_state": "ready"
+    },
+    {
+     "name": "to_sway_left",
+     "next_state": "sway_left"
+    },
+    {
+     "name": "to_sway_right",
+     "next_state": "sway_right"
+    },
+    {
+     "name": "to_build_up",
+     "next_state": "build_up"
+    },
+    {
+     "name": "to_groove_left",
+     "next_state": "groove_left"
+    },
+    {
+     "name": "to_groove_right",
+     "next_state": "groove_right"
+    },
+    {
+     "name": "to_dip_down",
+     "next_state": "dip_down"
+    },
+    {
+     "name": "to_spin_out",
+     "next_state": "spin_out"
+    },
+    {
+     "name": "to_spin_back",
+     "next_state": "spin_back"
+    },
+    {
+     "name": "to_reach_up",
+     "next_state": "reach_up"
+    },
+    {
+     "name": "to_head_shake_left",
+     "next_state": "head_shake_left"
+    },
+    {
+     "name": "to_head_shake_right",
+     "next_state": "head_shake_right"
+    },
+    {
+     "name": "to_wave_out",
+     "next_state": "wave_out"
+    },
+    {
+     "name": "to_wave_in",
+     "next_state": "wave_in"
+    },
+    {
+     "name": "to_wag_left",
+     "next_state": "wag_left"
+    },
+    {
+     "name": "to_wag_right",
+     "next_state": "wag_right"
+    },
+    {
+     "name": "to_point",
+     "next_state": "point"
+    }
+   ]
+  },
+  {
+   "name": "sway_left",
+   "target": {
+    "joint_names": [
+     "left_waist",
+     "left_shoulder",
+     "left_elbow",
+     "left_forearm_roll",
+     "left_wrist_angle",
+     "left_wrist_rotate",
+     "left_gripper",
+     "left_left_finger",
+     "left_right_finger",
+     "right_waist",
+     "right_shoulder",
+     "right_elbow",
+     "right_forearm_roll",
+     "right_wrist_angle",
+     "right_wrist_rotate",
+     "right_gripper",
+     "right_left_finger",
+     "right_right_finger"
+    ],
+    "positions": [
+     0.4,
+     0.3,
+     0.4,
+     0.0,
+     0.3,
+     0.0,
+     0.0,
+     0.035,
+     -0.035,
+     0.4,
+     0.3,
+     0.4,
+     -0.0,
+     0.3,
+     -0.0,
+     -0.0,
+     0.035,
+     -0.035
+    ]
+   },
+   "epsilon": 0.05,
+   "transitions": [
+    {
+     "name": "to_tuck",
+     "next_state": "tuck"
+    },
+    {
+     "name": "to_rise_up",
+     "next_state": "rise_up"
+    },
+    {
+     "name": "to_look_around",
+     "next_state": "look_around"
+    },
+    {
+     "name": "to_ready",
+     "next_state": "ready"
+    },
+    {
+     "name": "to_sway_left",
+     "next_state": "sway_left"
+    },
+    {
+     "name": "to_sway_right",
+     "next_state": "sway_right"
+    },
+    {
+     "name": "to_build_up",
+     "next_state": "build_up"
+    },
+    {
+     "name": "to_groove_left",
+     "next_state": "groove_left"
+    },
+    {
+     "name": "to_groove_right",
+     "next_state": "groove_right"
+    },
+    {
+     "name": "to_dip_down",
+     "next_state": "dip_down"
+    },
+    {
+     "name": "to_spin_out",
+     "next_state": "spin_out"
+    },
+    {
+     "name": "to_spin_back",
+     "next_state": "spin_back"
+    },
+    {
+     "name": "to_reach_up",
+     "next_state": "reach_up"
+    },
+    {
+     "name": "to_head_shake_left",
+     "next_state": "head_shake_left"
+    },
+    {
+     "name": "to_head_shake_right",
+     "next_state": "head_shake_right"
+    },
+    {
+     "name": "to_wave_out",
+     "next_state": "wave_out"
+    },
+    {
+     "name": "to_wave_in",
+     "next_state": "wave_in"
+    },
+    {
+     "name": "to_wag_left",
+     "next_state": "wag_left"
+    },
+    {
+     "name": "to_wag_right",
+     "next_state": "wag_right"
+    },
+    {
+     "name": "to_point",
+     "next_state": "point"
+    }
+   ]
+  },
+  {
+   "name": "sway_right",
+   "target": {
+    "joint_names": [
+     "left_waist",
+     "left_shoulder",
+     "left_elbow",
+     "left_forearm_roll",
+     "left_wrist_angle",
+     "left_wrist_rotate",
+     "left_gripper",
+     "left_left_finger",
+     "left_right_finger",
+     "right_waist",
+     "right_shoulder",
+     "right_elbow",
+     "right_forearm_roll",
+     "right_wrist_angle",
+     "right_wrist_rotate",
+     "right_gripper",
+     "right_left_finger",
+     "right_right_finger"
+    ],
+    "positions": [
+     -0.4,
+     0.3,
+     0.4,
+     0.0,
+     0.3,
+     0.0,
+     0.0,
+     0.021,
+     -0.021,
+     -0.4,
+     0.3,
+     0.4,
+     -0.0,
+     0.3,
+     -0.0,
+     -0.0,
+     0.021,
+     -0.021
+    ]
+   },
+   "epsilon": 0.05,
+   "transitions": [
+    {
+     "name": "to_tuck",
+     "next_state": "tuck"
+    },
+    {
+     "name": "to_rise_up",
+     "next_state": "rise_up"
+    },
+    {
+     "name": "to_look_around",
+     "next_state": "look_around"
+    },
+    {
+     "name": "to_ready",
+     "next_state": "ready"
+    },
+    {
+     "name": "to_sway_left",
+     "next_state": "sway_left"
+    },
+    {
+     "name": "to_sway_right",
+     "next_state": "sway_right"
+    },
+    {
+     "name": "to_build_up",
+     "next_state": "build_up"
+    },
+    {
+     "name": "to_groove_left",
+     "next_state": "groove_left"
+    },
+    {
+     "name": "to_groove_right",
+     "next_state": "groove_right"
+    },
+    {
+     "name": "to_dip_down",
+     "next_state": "dip_down"
+    },
+    {
+     "name": "to_spin_out",
+     "next_state": "spin_out"
+    },
+    {
+     "name": "to_spin_back",
+     "next_state": "spin_back"
+    },
+    {
+     "name": "to_reach_up",
+     "next_state": "reach_up"
+    },
+    {
+     "name": "to_head_shake_left",
+     "next_state": "head_shake_left"
+    },
+    {
+     "name": "to_head_shake_right",
+     "next_state": "head_shake_right"
+    },
+    {
+     "name": "to_wave_out",
+     "next_state": "wave_out"
+    },
+    {
+     "name": "to_wave_in",
+     "next_state": "wave_in"
+    },
+    {
+     "name": "to_wag_left",
+     "next_state": "wag_left"
+    },
+    {
+     "name": "to_wag_right",
+     "next_state": "wag_right"
+    },
+    {
+     "name": "to_point",
+     "next_state": "point"
+    }
+   ]
+  },
+  {
+   "name": "build_up",
+   "target": {
+    "joint_names": [
+     "left_waist",
+     "left_shoulder",
+     "left_elbow",
+     "left_forearm_roll",
+     "left_wrist_angle",
+     "left_wrist_rotate",
+     "left_gripper",
+     "left_left_finger",
+     "left_right_finger",
+     "right_waist",
+     "right_shoulder",
+     "right_elbow",
+     "right_forearm_roll",
+     "right_wrist_angle",
+     "right_wrist_rotate",
+     "right_gripper",
+     "right_left_finger",
+     "right_right_finger"
+    ],
+    "positions": [
+     0.2,
+     -0.5,
+     -1.0,
+     0.0,
+     -0.2,
+     0.0,
+     0.0,
+     0.057,
+     -0.057,
+     -0.2,
+     -0.5,
+     -1.0,
+     -0.0,
+     -0.2,
+     -0.0,
+     -0.0,
+     0.057,
+     -0.057
+    ]
+   },
+   "epsilon": 0.05,
+   "transitions": [
+    {
+     "name": "to_tuck",
+     "next_state": "tuck"
+    },
+    {
+     "name": "to_rise_up",
+     "next_state": "rise_up"
+    },
+    {
+     "name": "to_look_around",
+     "next_state": "look_around"
+    },
+    {
+     "name": "to_ready",
+     "next_state": "ready"
+    },
+    {
+     "name": "to_sway_left",
+     "next_state": "sway_left"
+    },
+    {
+     "name": "to_sway_right",
+     "next_state": "sway_right"
+    },
+    {
+     "name": "to_build_up",
+     "next_state": "build_up"
+    },
+    {
+     "name": "to_groove_left",
+     "next_state": "groove_left"
+    },
+    {
+     "name": "to_groove_right",
+     "next_state": "groove_right"
+    },
+    {
+     "name": "to_dip_down",
+     "next_state": "dip_down"
+    },
+    {
+     "name": "to_spin_out",
+     "next_state": "spin_out"
+    },
+    {
+     "name": "to_spin_back",
+     "next_state": "spin_back"
+    },
+    {
+     "name": "to_reach_up",
+     "next_state": "reach_up"
+    },
+    {
+     "name": "to_head_shake_left",
+     "next_state": "head_shake_left"
+    },
+    {
+     "name": "to_head_shake_right",
+     "next_state": "head_shake_right"
+    },
+    {
+     "name": "to_wave_out",
+     "next_state": "wave_out"
+    },
+    {
+     "name": "to_wave_in",
+     "next_state": "wave_in"
+    },
+    {
+     "name": "to_wag_left",
+     "next_state": "wag_left"
+    },
+    {
+     "name": "to_wag_right",
+     "next_state": "wag_right"
+    },
+    {
+     "name": "to_point",
+     "next_state": "point"
+    }
+   ]
+  },
+  {
+   "name": "groove_left",
+   "target": {
+    "joint_names": [
+     "left_waist",
+     "left_shoulder",
+     "left_elbow",
+     "left_forearm_roll",
+     "left_wrist_angle",
+     "left_wrist_rotate",
+     "left_gripper",
+     "left_left_finger",
+     "left_right_finger",
+     "right_waist",
+     "right_shoulder",
+     "right_elbow",
+     "right_forearm_roll",
+     "right_wrist_angle",
+     "right_wrist_rotate",
+     "right_gripper",
+     "right_left_finger",
+     "right_right_finger"
+    ],
+    "positions": [
+     0.2,
+     -0.3,
+     -1.3,
+     0.0,
+     0.4,
+     0.0,
+     0.0,
+     0.057,
+     -0.057,
+     -0.1,
+     0.2,
+     0.4,
+     -0.0,
+     0.5,
+     -0.0,
+     -0.0,
+     0.021,
+     -0.021
+    ]
+   },
+   "epsilon": 0.05,
+   "transitions": [
+    {
+     "name": "to_tuck",
+     "next_state": "tuck"
+    },
+    {
+     "name": "to_rise_up",
+     "next_state": "rise_up"
+    },
+    {
+     "name": "to_look_around",
+     "next_state": "look_around"
+    },
+    {
+     "name": "to_ready",
+     "next_state": "ready"
+    },
+    {
+     "name": "to_sway_left",
+     "next_state": "sway_left"
+    },
+    {
+     "name": "to_sway_right",
+     "next_state": "sway_right"
+    },
+    {
+     "name": "to_build_up",
+     "next_state": "build_up"
+    },
+    {
+     "name": "to_groove_left",
+     "next_state": "groove_left"
+    },
+    {
+     "name": "to_groove_right",
+     "next_state": "groove_right"
+    },
+    {
+     "name": "to_dip_down",
+     "next_state": "dip_down"
+    },
+    {
+     "name": "to_spin_out",
+     "next_state": "spin_out"
+    },
+    {
+     "name": "to_spin_back",
+     "next_state": "spin_back"
+    },
+    {
+     "name": "to_reach_up",
+     "next_state": "reach_up"
+    },
+    {
+     "name": "to_head_shake_left",
+     "next_state": "head_shake_left"
+    },
+    {
+     "name": "to_head_shake_right",
+     "next_state": "head_shake_right"
+    },
+    {
+     "name": "to_wave_out",
+     "next_state": "wave_out"
+    },
+    {
+     "name": "to_wave_in",
+     "next_state": "wave_in"
+    },
+    {
+     "name": "to_wag_left",
+     "next_state": "wag_left"
+    },
+    {
+     "name": "to_wag_right",
+     "next_state": "wag_right"
+    },
+    {
+     "name": "to_point",
+     "next_state": "point"
+    }
+   ]
+  },
+  {
+   "name": "groove_right",
+   "target": {
+    "joint_names": [
+     "left_waist",
+     "left_shoulder",
+     "left_elbow",
+     "left_forearm_roll",
+     "left_wrist_angle",
+     "left_wrist_rotate",
+     "left_gripper",
+     "left_left_finger",
+     "left_right_finger",
+     "right_waist",
+     "right_shoulder",
+     "right_elbow",
+     "right_forearm_roll",
+     "right_wrist_angle",
+     "right_wrist_rotate",
+     "right_gripper",
+     "right_left_finger",
+     "right_right_finger"
+    ],
+    "positions": [
+     0.1,
+     0.2,
+     0.4,
+     0.0,
+     0.5,
+     0.0,
+     0.0,
+     0.021,
+     -0.021,
+     -0.2,
+     -0.3,
+     -1.3,
+     -0.0,
+     0.4,
+     -0.0,
+     -0.0,
+     0.057,
+     -0.057
+    ]
+   },
+   "epsilon": 0.05,
+   "transitions": [
+    {
+     "name": "to_tuck",
+     "next_state": "tuck"
+    },
+    {
+     "name": "to_rise_up",
+     "next_state": "rise_up"
+    },
+    {
+     "name": "to_look_around",
+     "next_state": "look_around"
+    },
+    {
+     "name": "to_ready",
+     "next_state": "ready"
+    },
+    {
+     "name": "to_sway_left",
+     "next_state": "sway_left"
+    },
+    {
+     "name": "to_sway_right",
+     "next_state": "sway_right"
+    },
+    {
+     "name": "to_build_up",
+     "next_state": "build_up"
+    },
+    {
+     "name": "to_groove_left",
+     "next_state": "groove_left"
+    },
+    {
+     "name": "to_groove_right",
+     "next_state": "groove_right"
+    },
+    {
+     "name": "to_dip_down",
+     "next_state": "dip_down"
+    },
+    {
+     "name": "to_spin_out",
+     "next_state": "spin_out"
+    },
+    {
+     "name": "to_spin_back",
+     "next_state": "spin_back"
+    },
+    {
+     "name": "to_reach_up",
+     "next_state": "reach_up"
+    },
+    {
+     "name": "to_head_shake_left",
+     "next_state": "head_shake_left"
+    },
+    {
+     "name": "to_head_shake_right",
+     "next_state": "head_shake_right"
+    },
+    {
+     "name": "to_wave_out",
+     "next_state": "wave_out"
+    },
+    {
+     "name": "to_wave_in",
+     "next_state": "wave_in"
+    },
+    {
+     "name": "to_wag_left",
+     "next_state": "wag_left"
+    },
+    {
+     "name": "to_wag_right",
+     "next_state": "wag_right"
+    },
+    {
+     "name": "to_point",
+     "next_state": "point"
+    }
+   ]
+  },
+  {
+   "name": "dip_down",
+   "target": {
+    "joint_names": [
+     "left_waist",
+     "left_shoulder",
+     "left_elbow",
+     "left_forearm_roll",
+     "left_wrist_angle",
+     "left_wrist_rotate",
+     "left_gripper",
+     "left_left_finger",
+     "left_right_finger",
+     "right_waist",
+     "right_shoulder",
+     "right_elbow",
+     "right_forearm_roll",
+     "right_wrist_angle",
+     "right_wrist_rotate",
+     "right_gripper",
+     "right_left_finger",
+     "right_right_finger"
+    ],
+    "positions": [
+     0.0,
+     0.3,
+     0.3,
+     0.0,
+     0.7,
+     0.0,
+     0.0,
+     0.021,
+     -0.021,
+     -0.0,
+     0.3,
+     0.3,
+     -0.0,
+     0.7,
+     -0.0,
+     -0.0,
+     0.021,
+     -0.021
+    ]
+   },
+   "epsilon": 0.05,
+   "transitions": [
+    {
+     "name": "to_tuck",
+     "next_state": "tuck"
+    },
+    {
+     "name": "to_rise_up",
+     "next_state": "rise_up"
+    },
+    {
+     "name": "to_look_around",
+     "next_state": "look_around"
+    },
+    {
+     "name": "to_ready",
+     "next_state": "ready"
+    },
+    {
+     "name": "to_sway_left",
+     "next_state": "sway_left"
+    },
+    {
+     "name": "to_sway_right",
+     "next_state": "sway_right"
+    },
+    {
+     "name": "to_build_up",
+     "next_state": "build_up"
+    },
+    {
+     "name": "to_groove_left",
+     "next_state": "groove_left"
+    },
+    {
+     "name": "to_groove_right",
+     "next_state": "groove_right"
+    },
+    {
+     "name": "to_dip_down",
+     "next_state": "dip_down"
+    },
+    {
+     "name": "to_spin_out",
+     "next_state": "spin_out"
+    },
+    {
+     "name": "to_spin_back",
+     "next_state": "spin_back"
+    },
+    {
+     "name": "to_reach_up",
+     "next_state": "reach_up"
+    },
+    {
+     "name": "to_head_shake_left",
+     "next_state": "head_shake_left"
+    },
+    {
+     "name": "to_head_shake_right",
+     "next_state": "head_shake_right"
+    },
+    {
+     "name": "to_wave_out",
+     "next_state": "wave_out"
+    },
+    {
+     "name": "to_wave_in",
+     "next_state": "wave_in"
+    },
+    {
+     "name": "to_wag_left",
+     "next_state": "wag_left"
+    },
+    {
+     "name": "to_wag_right",
+     "next_state": "wag_right"
+    },
+    {
+     "name": "to_point",
+     "next_state": "point"
+    }
+   ]
+  },
+  {
+   "name": "spin_out",
+   "target": {
+    "joint_names": [
+     "left_waist",
+     "left_shoulder",
+     "left_elbow",
+     "left_forearm_roll",
+     "left_wrist_angle",
+     "left_wrist_rotate",
+     "left_gripper",
+     "left_left_finger",
+     "left_right_finger",
+     "right_waist",
+     "right_shoulder",
+     "right_elbow",
+     "right_forearm_roll",
+     "right_wrist_angle",
+     "right_wrist_rotate",
+     "right_gripper",
+     "right_left_finger",
+     "right_right_finger"
+    ],
+    "positions": [
+     0.6,
+     0.0,
+     -0.6,
+     3.0,
+     0.0,
+     -3.0,
+     3.14,
+     0.057,
+     -0.057,
+     -0.6,
+     0.0,
+     -0.6,
+     -3.0,
+     0.0,
+     3.0,
+     -3.14,
+     0.057,
+     -0.057
+    ]
+   },
+   "epsilon": 0.05,
+   "transitions": [
+    {
+     "name": "to_tuck",
+     "next_state": "tuck"
+    },
+    {
+     "name": "to_rise_up",
+     "next_state": "rise_up"
+    },
+    {
+     "name": "to_look_around",
+     "next_state": "look_around"
+    },
+    {
+     "name": "to_ready",
+     "next_state": "ready"
+    },
+    {
+     "name": "to_sway_left",
+     "next_state": "sway_left"
+    },
+    {
+     "name": "to_sway_right",
+     "next_state": "sway_right"
+    },
+    {
+     "name": "to_build_up",
+     "next_state": "build_up"
+    },
+    {
+     "name": "to_groove_left",
+     "next_state": "groove_left"
+    },
+    {
+     "name": "to_groove_right",
+     "next_state": "groove_right"
+    },
+    {
+     "name": "to_dip_down",
+     "next_state": "dip_down"
+    },
+    {
+     "name": "to_spin_out",
+     "next_state": "spin_out"
+    },
+    {
+     "name": "to_spin_back",
+     "next_state": "spin_back"
+    },
+    {
+     "name": "to_reach_up",
+     "next_state": "reach_up"
+    },
+    {
+     "name": "to_head_shake_left",
+     "next_state": "head_shake_left"
+    },
+    {
+     "name": "to_head_shake_right",
+     "next_state": "head_shake_right"
+    },
+    {
+     "name": "to_wave_out",
+     "next_state": "wave_out"
+    },
+    {
+     "name": "to_wave_in",
+     "next_state": "wave_in"
+    },
+    {
+     "name": "to_wag_left",
+     "next_state": "wag_left"
+    },
+    {
+     "name": "to_wag_right",
+     "next_state": "wag_right"
+    },
+    {
+     "name": "to_point",
+     "next_state": "point"
+    }
+   ]
+  },
+  {
+   "name": "spin_back",
+   "target": {
+    "joint_names": [
+     "left_waist",
+     "left_shoulder",
+     "left_elbow",
+     "left_forearm_roll",
+     "left_wrist_angle",
+     "left_wrist_rotate",
+     "left_gripper",
+     "left_left_finger",
+     "left_right_finger",
+     "right_waist",
+     "right_shoulder",
+     "right_elbow",
+     "right_forearm_roll",
+     "right_wrist_angle",
+     "right_wrist_rotate",
+     "right_gripper",
+     "right_left_finger",
+     "right_right_finger"
+    ],
+    "positions": [
+     -0.2,
+     0.0,
+     -0.6,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.035,
+     -0.035,
+     0.2,
+     0.0,
+     -0.6,
+     -0.0,
+     0.0,
+     -0.0,
+     -0.0,
+     0.035,
+     -0.035
+    ]
+   },
+   "epsilon": 0.05,
+   "transitions": [
+    {
+     "name": "to_tuck",
+     "next_state": "tuck"
+    },
+    {
+     "name": "to_rise_up",
+     "next_state": "rise_up"
+    },
+    {
+     "name": "to_look_around",
+     "next_state": "look_around"
+    },
+    {
+     "name": "to_ready",
+     "next_state": "ready"
+    },
+    {
+     "name": "to_sway_left",
+     "next_state": "sway_left"
+    },
+    {
+     "name": "to_sway_right",
+     "next_state": "sway_right"
+    },
+    {
+     "name": "to_build_up",
+     "next_state": "build_up"
+    },
+    {
+     "name": "to_groove_left",
+     "next_state": "groove_left"
+    },
+    {
+     "name": "to_groove_right",
+     "next_state": "groove_right"
+    },
+    {
+     "name": "to_dip_down",
+     "next_state": "dip_down"
+    },
+    {
+     "name": "to_spin_out",
+     "next_state": "spin_out"
+    },
+    {
+     "name": "to_spin_back",
+     "next_state": "spin_back"
+    },
+    {
+     "name": "to_reach_up",
+     "next_state": "reach_up"
+    },
+    {
+     "name": "to_head_shake_left",
+     "next_state": "head_shake_left"
+    },
+    {
+     "name": "to_head_shake_right",
+     "next_state": "head_shake_right"
+    },
+    {
+     "name": "to_wave_out",
+     "next_state": "wave_out"
+    },
+    {
+     "name": "to_wave_in",
+     "next_state": "wave_in"
+    },
+    {
+     "name": "to_wag_left",
+     "next_state": "wag_left"
+    },
+    {
+     "name": "to_wag_right",
+     "next_state": "wag_right"
+    },
+    {
+     "name": "to_point",
+     "next_state": "point"
+    }
+   ]
+  },
+  {
+   "name": "reach_up",
+   "target": {
+    "joint_names": [
+     "left_waist",
+     "left_shoulder",
+     "left_elbow",
+     "left_forearm_roll",
+     "left_wrist_angle",
+     "left_wrist_rotate",
+     "left_gripper",
+     "left_left_finger",
+     "left_right_finger",
+     "right_waist",
+     "right_shoulder",
+     "right_elbow",
+     "right_forearm_roll",
+     "right_wrist_angle",
+     "right_wrist_rotate",
+     "right_gripper",
+     "right_left_finger",
+     "right_right_finger"
+    ],
+    "positions": [
+     0.1,
+     -0.1,
+     -1.55,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.057,
+     -0.057,
+     -0.1,
+     -0.1,
+     -1.55,
+     -0.0,
+     0.0,
+     -0.0,
+     -0.0,
+     0.057,
+     -0.057
+    ]
+   },
+   "epsilon": 0.05,
+   "transitions": [
+    {
+     "name": "to_tuck",
+     "next_state": "tuck"
+    },
+    {
+     "name": "to_rise_up",
+     "next_state": "rise_up"
+    },
+    {
+     "name": "to_look_around",
+     "next_state": "look_around"
+    },
+    {
+     "name": "to_ready",
+     "next_state": "ready"
+    },
+    {
+     "name": "to_sway_left",
+     "next_state": "sway_left"
+    },
+    {
+     "name": "to_sway_right",
+     "next_state": "sway_right"
+    },
+    {
+     "name": "to_build_up",
+     "next_state": "build_up"
+    },
+    {
+     "name": "to_groove_left",
+     "next_state": "groove_left"
+    },
+    {
+     "name": "to_groove_right",
+     "next_state": "groove_right"
+    },
+    {
+     "name": "to_dip_down",
+     "next_state": "dip_down"
+    },
+    {
+     "name": "to_spin_out",
+     "next_state": "spin_out"
+    },
+    {
+     "name": "to_spin_back",
+     "next_state": "spin_back"
+    },
+    {
+     "name": "to_reach_up",
+     "next_state": "reach_up"
+    },
+    {
+     "name": "to_head_shake_left",
+     "next_state": "head_shake_left"
+    },
+    {
+     "name": "to_head_shake_right",
+     "next_state": "head_shake_right"
+    },
+    {
+     "name": "to_wave_out",
+     "next_state": "wave_out"
+    },
+    {
+     "name": "to_wave_in",
+     "next_state": "wave_in"
+    },
+    {
+     "name": "to_wag_left",
+     "next_state": "wag_left"
+    },
+    {
+     "name": "to_wag_right",
+     "next_state": "wag_right"
+    },
+    {
+     "name": "to_point",
+     "next_state": "point"
+    }
+   ]
+  },
+  {
+   "name": "head_shake_left",
+   "target": {
+    "joint_names": [
+     "left_waist",
+     "left_shoulder",
+     "left_elbow",
+     "left_forearm_roll",
+     "left_wrist_angle",
+     "left_wrist_rotate",
+     "left_gripper",
+     "left_left_finger",
+     "left_right_finger",
+     "right_waist",
+     "right_shoulder",
+     "right_elbow",
+     "right_forearm_roll",
+     "right_wrist_angle",
+     "right_wrist_rotate",
+     "right_gripper",
+     "right_left_finger",
+     "right_right_finger"
+    ],
+    "positions": [
+     0.3,
+     0.3,
+     -0.4,
+     0.0,
+     0.3,
+     0.0,
+     0.0,
+     0.035,
+     -0.035,
+     0.3,
+     0.3,
+     -0.4,
+     -0.0,
+     0.3,
+     -0.0,
+     -0.0,
+     0.035,
+     -0.035
+    ]
+   },
+   "epsilon": 0.05,
+   "transitions": [
+    {
+     "name": "to_tuck",
+     "next_state": "tuck"
+    },
+    {
+     "name": "to_rise_up",
+     "next_state": "rise_up"
+    },
+    {
+     "name": "to_look_around",
+     "next_state": "look_around"
+    },
+    {
+     "name": "to_ready",
+     "next_state": "ready"
+    },
+    {
+     "name": "to_sway_left",
+     "next_state": "sway_left"
+    },
+    {
+     "name": "to_sway_right",
+     "next_state": "sway_right"
+    },
+    {
+     "name": "to_build_up",
+     "next_state": "build_up"
+    },
+    {
+     "name": "to_groove_left",
+     "next_state": "groove_left"
+    },
+    {
+     "name": "to_groove_right",
+     "next_state": "groove_right"
+    },
+    {
+     "name": "to_dip_down",
+     "next_state": "dip_down"
+    },
+    {
+     "name": "to_spin_out",
+     "next_state": "spin_out"
+    },
+    {
+     "name": "to_spin_back",
+     "next_state": "spin_back"
+    },
+    {
+     "name": "to_reach_up",
+     "next_state": "reach_up"
+    },
+    {
+     "name": "to_head_shake_left",
+     "next_state": "head_shake_left"
+    },
+    {
+     "name": "to_head_shake_right",
+     "next_state": "head_shake_right"
+    },
+    {
+     "name": "to_wave_out",
+     "next_state": "wave_out"
+    },
+    {
+     "name": "to_wave_in",
+     "next_state": "wave_in"
+    },
+    {
+     "name": "to_wag_left",
+     "next_state": "wag_left"
+    },
+    {
+     "name": "to_wag_right",
+     "next_state": "wag_right"
+    },
+    {
+     "name": "to_point",
+     "next_state": "point"
+    }
+   ]
+  },
+  {
+   "name": "head_shake_right",
+   "target": {
+    "joint_names": [
+     "left_waist",
+     "left_shoulder",
+     "left_elbow",
+     "left_forearm_roll",
+     "left_wrist_angle",
+     "left_wrist_rotate",
+     "left_gripper",
+     "left_left_finger",
+     "left_right_finger",
+     "right_waist",
+     "right_shoulder",
+     "right_elbow",
+     "right_forearm_roll",
+     "right_wrist_angle",
+     "right_wrist_rotate",
+     "right_gripper",
+     "right_left_finger",
+     "right_right_finger"
+    ],
+    "positions": [
+     -0.3,
+     0.3,
+     -0.4,
+     0.0,
+     0.3,
+     0.0,
+     0.0,
+     0.035,
+     -0.035,
+     -0.3,
+     0.3,
+     -0.4,
+     -0.0,
+     0.3,
+     -0.0,
+     -0.0,
+     0.035,
+     -0.035
+    ]
+   },
+   "epsilon": 0.05,
+   "transitions": [
+    {
+     "name": "to_tuck",
+     "next_state": "tuck"
+    },
+    {
+     "name": "to_rise_up",
+     "next_state": "rise_up"
+    },
+    {
+     "name": "to_look_around",
+     "next_state": "look_around"
+    },
+    {
+     "name": "to_ready",
+     "next_state": "ready"
+    },
+    {
+     "name": "to_sway_left",
+     "next_state": "sway_left"
+    },
+    {
+     "name": "to_sway_right",
+     "next_state": "sway_right"
+    },
+    {
+     "name": "to_build_up",
+     "next_state": "build_up"
+    },
+    {
+     "name": "to_groove_left",
+     "next_state": "groove_left"
+    },
+    {
+     "name": "to_groove_right",
+     "next_state": "groove_right"
+    },
+    {
+     "name": "to_dip_down",
+     "next_state": "dip_down"
+    },
+    {
+     "name": "to_spin_out",
+     "next_state": "spin_out"
+    },
+    {
+     "name": "to_spin_back",
+     "next_state": "spin_back"
+    },
+    {
+     "name": "to_reach_up",
+     "next_state": "reach_up"
+    },
+    {
+     "name": "to_head_shake_left",
+     "next_state": "head_shake_left"
+    },
+    {
+     "name": "to_head_shake_right",
+     "next_state": "head_shake_right"
+    },
+    {
+     "name": "to_wave_out",
+     "next_state": "wave_out"
+    },
+    {
+     "name": "to_wave_in",
+     "next_state": "wave_in"
+    },
+    {
+     "name": "to_wag_left",
+     "next_state": "wag_left"
+    },
+    {
+     "name": "to_wag_right",
+     "next_state": "wag_right"
+    },
+    {
+     "name": "to_point",
+     "next_state": "point"
+    }
+   ]
+  },
+  {
+   "name": "wave_out",
+   "target": {
+    "joint_names": [
+     "left_waist",
+     "left_shoulder",
+     "left_elbow",
+     "left_forearm_roll",
+     "left_wrist_angle",
+     "left_wrist_rotate",
+     "left_gripper",
+     "left_left_finger",
+     "left_right_finger",
+     "right_waist",
+     "right_shoulder",
+     "right_elbow",
+     "right_forearm_roll",
+     "right_wrist_angle",
+     "right_wrist_rotate",
+     "right_gripper",
+     "right_left_finger",
+     "right_right_finger"
+    ],
+    "positions": [
+     0.4,
+     -0.3,
+     -1.3,
+     0.0,
+     0.8,
+     0.0,
+     0.0,
+     0.057,
+     -0.057,
+     -0.15,
+     -0.1,
+     0.9,
+     -0.0,
+     0.6,
+     -0.0,
+     -0.0,
+     0.021,
+     -0.021
+    ]
+   },
+   "epsilon": 0.05,
+   "transitions": [
+    {
+     "name": "to_tuck",
+     "next_state": "tuck"
+    },
+    {
+     "name": "to_rise_up",
+     "next_state": "rise_up"
+    },
+    {
+     "name": "to_look_around",
+     "next_state": "look_around"
+    },
+    {
+     "name": "to_ready",
+     "next_state": "ready"
+    },
+    {
+     "name": "to_sway_left",
+     "next_state": "sway_left"
+    },
+    {
+     "name": "to_sway_right",
+     "next_state": "sway_right"
+    },
+    {
+     "name": "to_build_up",
+     "next_state": "build_up"
+    },
+    {
+     "name": "to_groove_left",
+     "next_state": "groove_left"
+    },
+    {
+     "name": "to_groove_right",
+     "next_state": "groove_right"
+    },
+    {
+     "name": "to_dip_down",
+     "next_state": "dip_down"
+    },
+    {
+     "name": "to_spin_out",
+     "next_state": "spin_out"
+    },
+    {
+     "name": "to_spin_back",
+     "next_state": "spin_back"
+    },
+    {
+     "name": "to_reach_up",
+     "next_state": "reach_up"
+    },
+    {
+     "name": "to_head_shake_left",
+     "next_state": "head_shake_left"
+    },
+    {
+     "name": "to_head_shake_right",
+     "next_state": "head_shake_right"
+    },
+    {
+     "name": "to_wave_out",
+     "next_state": "wave_out"
+    },
+    {
+     "name": "to_wave_in",
+     "next_state": "wave_in"
+    },
+    {
+     "name": "to_wag_left",
+     "next_state": "wag_left"
+    },
+    {
+     "name": "to_wag_right",
+     "next_state": "wag_right"
+    },
+    {
+     "name": "to_point",
+     "next_state": "point"
+    }
+   ]
+  },
+  {
+   "name": "wave_in",
+   "target": {
+    "joint_names": [
+     "left_waist",
+     "left_shoulder",
+     "left_elbow",
+     "left_forearm_roll",
+     "left_wrist_angle",
+     "left_wrist_rotate",
+     "left_gripper",
+     "left_left_finger",
+     "left_right_finger",
+     "right_waist",
+     "right_shoulder",
+     "right_elbow",
+     "right_forearm_roll",
+     "right_wrist_angle",
+     "right_wrist_rotate",
+     "right_gripper",
+     "right_left_finger",
+     "right_right_finger"
+    ],
+    "positions": [
+     0.4,
+     -0.3,
+     -1.3,
+     0.0,
+     -0.5,
+     0.0,
+     0.0,
+     0.057,
+     -0.057,
+     -0.15,
+     -0.1,
+     0.9,
+     -0.0,
+     0.6,
+     -0.0,
+     -0.0,
+     0.021,
+     -0.021
+    ]
+   },
+   "epsilon": 0.05,
+   "transitions": [
+    {
+     "name": "to_tuck",
+     "next_state": "tuck"
+    },
+    {
+     "name": "to_rise_up",
+     "next_state": "rise_up"
+    },
+    {
+     "name": "to_look_around",
+     "next_state": "look_around"
+    },
+    {
+     "name": "to_ready",
+     "next_state": "ready"
+    },
+    {
+     "name": "to_sway_left",
+     "next_state": "sway_left"
+    },
+    {
+     "name": "to_sway_right",
+     "next_state": "sway_right"
+    },
+    {
+     "name": "to_build_up",
+     "next_state": "build_up"
+    },
+    {
+     "name": "to_groove_left",
+     "next_state": "groove_left"
+    },
+    {
+     "name": "to_groove_right",
+     "next_state": "groove_right"
+    },
+    {
+     "name": "to_dip_down",
+     "next_state": "dip_down"
+    },
+    {
+     "name": "to_spin_out",
+     "next_state": "spin_out"
+    },
+    {
+     "name": "to_spin_back",
+     "next_state": "spin_back"
+    },
+    {
+     "name": "to_reach_up",
+     "next_state": "reach_up"
+    },
+    {
+     "name": "to_head_shake_left",
+     "next_state": "head_shake_left"
+    },
+    {
+     "name": "to_head_shake_right",
+     "next_state": "head_shake_right"
+    },
+    {
+     "name": "to_wave_out",
+     "next_state": "wave_out"
+    },
+    {
+     "name": "to_wave_in",
+     "next_state": "wave_in"
+    },
+    {
+     "name": "to_wag_left",
+     "next_state": "wag_left"
+    },
+    {
+     "name": "to_wag_right",
+     "next_state": "wag_right"
+    },
+    {
+     "name": "to_point",
+     "next_state": "point"
+    }
+   ]
+  },
+  {
+   "name": "wag_left",
+   "target": {
+    "joint_names": [
+     "left_waist",
+     "left_shoulder",
+     "left_elbow",
+     "left_forearm_roll",
+     "left_wrist_angle",
+     "left_wrist_rotate",
+     "left_gripper",
+     "left_left_finger",
+     "left_right_finger",
+     "right_waist",
+     "right_shoulder",
+     "right_elbow",
+     "right_forearm_roll",
+     "right_wrist_angle",
+     "right_wrist_rotate",
+     "right_gripper",
+     "right_left_finger",
+     "right_right_finger"
+    ],
+    "positions": [
+     0.15,
+     -0.1,
+     0.9,
+     0.0,
+     0.6,
+     0.0,
+     0.0,
+     0.021,
+     -0.021,
+     -0.25,
+     0.2,
+     -1.0,
+     -0.0,
+     0.3,
+     -0.0,
+     -0.0,
+     0.021,
+     -0.021
+    ]
+   },
+   "epsilon": 0.05,
+   "transitions": [
+    {
+     "name": "to_tuck",
+     "next_state": "tuck"
+    },
+    {
+     "name": "to_rise_up",
+     "next_state": "rise_up"
+    },
+    {
+     "name": "to_look_around",
+     "next_state": "look_around"
+    },
+    {
+     "name": "to_ready",
+     "next_state": "ready"
+    },
+    {
+     "name": "to_sway_left",
+     "next_state": "sway_left"
+    },
+    {
+     "name": "to_sway_right",
+     "next_state": "sway_right"
+    },
+    {
+     "name": "to_build_up",
+     "next_state": "build_up"
+    },
+    {
+     "name": "to_groove_left",
+     "next_state": "groove_left"
+    },
+    {
+     "name": "to_groove_right",
+     "next_state": "groove_right"
+    },
+    {
+     "name": "to_dip_down",
+     "next_state": "dip_down"
+    },
+    {
+     "name": "to_spin_out",
+     "next_state": "spin_out"
+    },
+    {
+     "name": "to_spin_back",
+     "next_state": "spin_back"
+    },
+    {
+     "name": "to_reach_up",
+     "next_state": "reach_up"
+    },
+    {
+     "name": "to_head_shake_left",
+     "next_state": "head_shake_left"
+    },
+    {
+     "name": "to_head_shake_right",
+     "next_state": "head_shake_right"
+    },
+    {
+     "name": "to_wave_out",
+     "next_state": "wave_out"
+    },
+    {
+     "name": "to_wave_in",
+     "next_state": "wave_in"
+    },
+    {
+     "name": "to_wag_left",
+     "next_state": "wag_left"
+    },
+    {
+     "name": "to_wag_right",
+     "next_state": "wag_right"
+    },
+    {
+     "name": "to_point",
+     "next_state": "point"
+    }
+   ]
+  },
+  {
+   "name": "wag_right",
+   "target": {
+    "joint_names": [
+     "left_waist",
+     "left_shoulder",
+     "left_elbow",
+     "left_forearm_roll",
+     "left_wrist_angle",
+     "left_wrist_rotate",
+     "left_gripper",
+     "left_left_finger",
+     "left_right_finger",
+     "right_waist",
+     "right_shoulder",
+     "right_elbow",
+     "right_forearm_roll",
+     "right_wrist_angle",
+     "right_wrist_rotate",
+     "right_gripper",
+     "right_left_finger",
+     "right_right_finger"
+    ],
+    "positions": [
+     0.15,
+     -0.1,
+     0.9,
+     0.0,
+     0.6,
+     0.0,
+     0.0,
+     0.021,
+     -0.021,
+     0.25,
+     0.2,
+     -1.0,
+     -0.0,
+     0.3,
+     -0.0,
+     -0.0,
+     0.021,
+     -0.021
+    ]
+   },
+   "epsilon": 0.05,
+   "transitions": [
+    {
+     "name": "to_tuck",
+     "next_state": "tuck"
+    },
+    {
+     "name": "to_rise_up",
+     "next_state": "rise_up"
+    },
+    {
+     "name": "to_look_around",
+     "next_state": "look_around"
+    },
+    {
+     "name": "to_ready",
+     "next_state": "ready"
+    },
+    {
+     "name": "to_sway_left",
+     "next_state": "sway_left"
+    },
+    {
+     "name": "to_sway_right",
+     "next_state": "sway_right"
+    },
+    {
+     "name": "to_build_up",
+     "next_state": "build_up"
+    },
+    {
+     "name": "to_groove_left",
+     "next_state": "groove_left"
+    },
+    {
+     "name": "to_groove_right",
+     "next_state": "groove_right"
+    },
+    {
+     "name": "to_dip_down",
+     "next_state": "dip_down"
+    },
+    {
+     "name": "to_spin_out",
+     "next_state": "spin_out"
+    },
+    {
+     "name": "to_spin_back",
+     "next_state": "spin_back"
+    },
+    {
+     "name": "to_reach_up",
+     "next_state": "reach_up"
+    },
+    {
+     "name": "to_head_shake_left",
+     "next_state": "head_shake_left"
+    },
+    {
+     "name": "to_head_shake_right",
+     "next_state": "head_shake_right"
+    },
+    {
+     "name": "to_wave_out",
+     "next_state": "wave_out"
+    },
+    {
+     "name": "to_wave_in",
+     "next_state": "wave_in"
+    },
+    {
+     "name": "to_wag_left",
+     "next_state": "wag_left"
+    },
+    {
+     "name": "to_wag_right",
+     "next_state": "wag_right"
+    },
+    {
+     "name": "to_point",
+     "next_state": "point"
+    }
+   ]
+  },
+  {
+   "name": "point",
+   "target": {
+    "joint_names": [
+     "left_waist",
+     "left_shoulder",
+     "left_elbow",
+     "left_forearm_roll",
+     "left_wrist_angle",
+     "left_wrist_rotate",
+     "left_gripper",
+     "left_left_finger",
+     "left_right_finger",
+     "right_waist",
+     "right_shoulder",
+     "right_elbow",
+     "right_forearm_roll",
+     "right_wrist_angle",
+     "right_wrist_rotate",
+     "right_gripper",
+     "right_left_finger",
+     "right_right_finger"
+    ],
+    "positions": [
+     0.15,
+     -0.1,
+     0.9,
+     0.0,
+     0.6,
+     0.0,
+     0.0,
+     0.021,
+     -0.021,
+     -0.05,
+     0.6,
+     -0.6,
+     -0.0,
+     0.0,
+     -0.0,
+     -0.0,
+     0.021,
+     -0.021
+    ]
+   },
+   "epsilon": 0.05,
+   "transitions": [
+    {
+     "name": "to_tuck",
+     "next_state": "tuck"
+    },
+    {
+     "name": "to_rise_up",
+     "next_state": "rise_up"
+    },
+    {
+     "name": "to_look_around",
+     "next_state": "look_around"
+    },
+    {
+     "name": "to_ready",
+     "next_state": "ready"
+    },
+    {
+     "name": "to_sway_left",
+     "next_state": "sway_left"
+    },
+    {
+     "name": "to_sway_right",
+     "next_state": "sway_right"
+    },
+    {
+     "name": "to_build_up",
+     "next_state": "build_up"
+    },
+    {
+     "name": "to_groove_left",
+     "next_state": "groove_left"
+    },
+    {
+     "name": "to_groove_right",
+     "next_state": "groove_right"
+    },
+    {
+     "name": "to_dip_down",
+     "next_state": "dip_down"
+    },
+    {
+     "name": "to_spin_out",
+     "next_state": "spin_out"
+    },
+    {
+     "name": "to_spin_back",
+     "next_state": "spin_back"
+    },
+    {
+     "name": "to_reach_up",
+     "next_state": "reach_up"
+    },
+    {
+     "name": "to_head_shake_left",
+     "next_state": "head_shake_left"
+    },
+    {
+     "name": "to_head_shake_right",
+     "next_state": "head_shake_right"
+    },
+    {
+     "name": "to_wave_out",
+     "next_state": "wave_out"
+    },
+    {
+     "name": "to_wave_in",
+     "next_state": "wave_in"
+    },
+    {
+     "name": "to_wag_left",
+     "next_state": "wag_left"
+    },
+    {
+     "name": "to_wag_right",
+     "next_state": "wag_right"
+    },
+    {
+     "name": "to_point",
+     "next_state": "point"
+    }
+   ]
+  }
+ ]
+}
