@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="__CSP__" />
+  <meta name="referrer" content="no-referrer" />
+  <title>ALOHA Rick Roll</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">__IMPORTMAP__</script>
+</head>
+<body>
+  <main class="stage">
+    <canvas id="canvas"></canvas>
+    <header>
+      <h1>ALOHA <span class="x">×</span> Never Gonna Give You Up</h1>
+    </header>
+    <button id="sound" class="sound" type="button" hidden>🔊 Sound on</button>
+    <footer class="credit">
+      ViperX 300 S description and meshes © Trossen Robotics, BSD 3-Clause · Music: Rick Astley – Never Gonna Give You Up
+    </footer>
+  </main>
+  <audio id="audio" src="audio/song.mp3" loop preload="auto"></audio>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Robot Rick Roll</title>
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <main class="stage">
+    <canvas id="canvas"></canvas>
+
+    <header class="hud">
+      <div class="title">
+        <h1><span id="robotName">ALOHA</span> <span class="x">×</span> Never Gonna Give You Up</h1>
+        <!-- <p>Forward kinematics from <code>/xform_world</code>, choreography from <code>finite_state_machine</code></p> -->
+      </div>
+      <div id="status" class="pill">connecting</div>
+    </header>
+
+    <footer class="credit">
+      <span id="credit"></span>
+    </footer>
+  </main>
+
+  <aside class="side">
+    <div class="card">
+      <div class="card-head">
+        <h2>Song</h2>
+        <label class="switch"><input type="checkbox" id="syncToggle" checked /> sync robot</label>
+      </div>
+      <audio id="audio" controls preload="auto"></audio>
+      <p class="hint source">Source: <a href="https://www.youtube.com/watch?v=dQw4w9WgXcQ" target="_blank" rel="noopener">Rick Astley – Never Gonna Give You Up (Official Video), YouTube</a></p>
+      <p id="audioSource" class="hint" hidden></p>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Choreography</h2>
+        <span id="saveState" class="save-state">loading…</span>
+      </div>
+      <button id="recordPose" class="primary">● Record pose at <span id="nowLabel">0:00.00</span></button>
+      <div class="add-row">
+        <select id="presetPick" title="Preset move"></select>
+        <button id="addPreset">Add preset</button>
+      </div>
+      <p id="poseHint" class="hint pose-hint"></p>
+      <ol id="cueList" class="cue-list"></ol>
+      <div class="controls three">
+        <button id="saveCues" class="primary">Save</button>
+        <button id="exportCues">Export JSON</button>
+        <button id="resetCues">Defaults</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Robot</h2>
+      <div class="controls">
+        <button id="loadRobot">Reload robot</button>
+        <button id="dance">Free dance</button>
+        <button id="pause">Pause FSM</button>
+        <button id="reset">Reset</button>
+      </div>
+    </div>
+  </aside>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
