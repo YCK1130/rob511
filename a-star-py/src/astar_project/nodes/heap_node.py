@@ -9,8 +9,9 @@ SERVICE_TIMEOUT = 10.0
 
 
 def _numbers(values):
-    numbers = [wire.number(value) for value in values]
-    return None if None in numbers else numbers
+    if any(wire.number(value) is None for value in values):
+        return None
+    return list(values)
 
 
 def heapify(args):

@@ -15,6 +15,7 @@ class OccupancyGrid:
         self.origin_x = origin_x
         self.origin_y = origin_y
         self.data = data
+        self._free_flags = None
 
     def __repr__(self):
         return "OccupancyGrid({}x{}, resolution={}, origin=({}, {}))".format(
@@ -46,6 +47,11 @@ class OccupancyGrid:
         if not self.in_bounds(x, y):
             return False
         return 0 <= self.data[y * self.width + x] < FREE_BELOW
+
+    def free_flags(self):
+        if self._free_flags is None:
+            self._free_flags = bytes(1 if 0 <= value < FREE_BELOW else 0 for value in self.data)
+        return self._free_flags
 
     def all_free(self):
         return all(0 <= value < FREE_BELOW for value in self.data)

@@ -1,6 +1,7 @@
 import json
 import math
 import re
+import weakref
 from decimal import Decimal
 
 NON_FINITE_LITERALS = False
@@ -14,6 +15,10 @@ SAFE_INTEGER = 2 ** 53
 EXACT_OBJECT_LIMIT = 64 * 1024
 PLAIN_FLOAT_LOW = 1e-4
 PLAIN_FLOAT_HIGH = 1e16
+INTEGRAL_FLOAT = re.compile(r"\.0(?![0-9])")
+NEGATIVE_ZERO = re.compile(r"-0(?![0-9.])")
+FORMFEED_OR_BACKSPACE = re.compile(r"\\[bf]")
+EXACT_INTEGER_DIGITS = 15
 SURROGATE_ESCAPE = re.compile(r"\\u[dD][89a-fA-F]")
 
 
@@ -22,7 +27,10 @@ class WireError(ValueError):
 
 
 class JsonObject(dict):
-    __slots__ = ("pairs",)
+    __slots__ = ("pairs", "__weakref__")
+
+
+LIVE_DUPLICATE_OBJECTS = weakref.WeakValueDictionary()
 
 
 def is_blank(line):
@@ -99,27 +107,23 @@ class Parser:
 
     def object(self):
         self.expect("{")
-        result = JsonObject()
-        result.pairs = []
+        pairs = []
         self.skip_whitespace()
         if self.peek() == "}":
             self.bump()
-            return result
+            return {}
         while True:
             self.skip_whitespace()
             key = self.string()
             self.skip_whitespace()
             self.expect(":")
-            item = self.value()
-            result.pairs.append((key, item))
-            if key not in result:
-                result[key] = item
+            pairs.append((key, self.value()))
             self.skip_whitespace()
             found = self.bump()
             if found == ",":
                 continue
             if found == "}":
-                return result
+                return _object_from_pairs(pairs)
             self.fail("expected ',' or '}}', found {}".format(char_debug(found)))
 
     def array(self):
@@ -195,12 +199,24 @@ class Parser:
 
 
 def _object_from_pairs(pairs):
-    result = JsonObject(pairs)
-    result.pairs = pairs
-    if len(result) != len(pairs):
-        for key, item in reversed(pairs):
-            result[key] = item
-    return result
+    result = dict(pairs)
+    if len(result) == len(pairs):
+        return result
+    duplicated = JsonObject(reversed(pairs))
+    duplicated.pairs = pairs
+    LIVE_DUPLICATE_OBJECTS[id(duplicated)] = duplicated
+    return duplicated
+
+
+def _integer(token):
+    if len(token) > EXACT_INTEGER_DIGITS or token == "-0":
+        return float(token)
+    return int(token)
+
+
+def _needs_reformat(text):
+    return bool(INTEGRAL_FLOAT.search(text) or NEGATIVE_ZERO.search(text) or "e+" in text or "e-" in text
+                or FORMFEED_OR_BACKSPACE.search(text))
 
 
 def _constant(name):
@@ -213,7 +229,7 @@ def decode(text):
     if not SURROGATE_ESCAPE.search(text):
         pairs_hook = _object_from_pairs if len(text) <= EXACT_OBJECT_LIMIT else None
         try:
-            return json.loads(text, object_pairs_hook=pairs_hook, parse_int=float, parse_constant=_constant)
+            return json.loads(text, object_pairs_hook=pairs_hook, parse_int=_integer, parse_constant=_constant)
         except (ValueError, RecursionError):
             pass
     parser = Parser(text)
@@ -291,12 +307,17 @@ def _plain(value):
         if -SAFE_INTEGER <= value <= SAFE_INTEGER:
             return value
         raise _NeedsExactEncoder
-    if kind is JsonObject and len(value) == len(value.pairs):
-        return {key: _plain(item) for key, item in value.items()}
     raise _NeedsExactEncoder
 
 
 def encode(value):
+    if not LIVE_DUPLICATE_OBJECTS:
+        try:
+            text = json.dumps(value, separators=(",", ":"), ensure_ascii=False, allow_nan=False, check_circular=False)
+        except (ValueError, TypeError):
+            text = None
+        if text is not None and not _needs_reformat(text):
+            return text
     try:
         text = json.dumps(_plain(value), separators=(",", ":"), ensure_ascii=False, allow_nan=False, check_circular=False)
     except (_NeedsExactEncoder, TypeError):

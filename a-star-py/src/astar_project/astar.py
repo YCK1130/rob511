@@ -1,55 +1,47 @@
-NEIGHBORS = ((1, 0), (-1, 0), (0, 1), (0, -1))
 UNVISITED = float("inf")
 
 
-class MaxHeap:
-    def __init__(self):
-        self.data = []
+def heap_push(heap, key, item):
+    position = len(heap)
+    heap.append(None)
+    while position > 0:
+        parent = (position - 1) >> 1
+        above = heap[parent]
+        if key <= above[0]:
+            break
+        heap[position] = above
+        position = parent
+    heap[position] = (key, item)
 
-    def __len__(self):
-        return len(self.data)
 
-    def push(self, key, item):
-        self.data.append((key, item))
-        self._sift_up(0, len(self.data) - 1)
-
-    def pop(self):
-        last = self.data.pop()
-        if not self.data:
-            return last[1]
-        top = self.data[0]
-        self.data[0] = last
-        self._sift_down_to_bottom(0)
-        return top[1]
-
-    def _sift_up(self, start, position):
-        data = self.data
-        element = data[position]
-        while position > start:
-            parent = (position - 1) // 2
-            if element[0] <= data[parent][0]:
-                break
-            data[position] = data[parent]
-            position = parent
-        data[position] = element
-
-    def _sift_down_to_bottom(self, position):
-        data = self.data
-        end = len(data)
-        start = position
-        element = data[position]
+def heap_pop(heap):
+    last = heap.pop()
+    if not heap:
+        return last[1]
+    top = heap[0]
+    end = len(heap)
+    last_pair = max(end - 2, 0)
+    position = 0
+    child = 1
+    while child <= last_pair:
+        if heap[child][0] <= heap[child + 1][0]:
+            child += 1
+        heap[position] = heap[child]
+        position = child
         child = 2 * position + 1
-        while child <= max(end - 2, 0):
-            if data[child][0] <= data[child + 1][0]:
-                child += 1
-            data[position] = data[child]
-            position = child
-            child = 2 * position + 1
-        if child == end - 1:
-            data[position] = data[child]
-            position = child
-        data[position] = element
-        self._sift_up(start, position)
+    if child == end - 1:
+        heap[position] = heap[child]
+        position = child
+    key = last[0]
+    while position > 0:
+        parent = (position - 1) >> 1
+        above = heap[parent]
+        if key <= above[0]:
+            break
+        heap[position] = above
+        position = parent
+    heap[position] = last
+    return top[1]
 
 
 class PlanTrace:
@@ -94,46 +86,53 @@ def straight_path(start, goal):
 
 def search(grid, start, goal):
     width = grid.width
-
-    def index(cell):
-        return cell[1] * width + cell[0]
-
-    cell_count = grid.width * grid.height
+    height = grid.height
+    free = grid.free_flags()
+    goal_x, goal_y = goal
+    goal_index = goal_y * width + goal_x
+    start_index = start[1] * width + start[0]
+    cell_count = width * height
+    key_scale = cell_count + 1
     g_score = [UNVISITED] * cell_count
-    came_from = [None] * cell_count
-    closed = [False] * cell_count
+    came_from = [-1] * cell_count
+    closed = bytearray(cell_count)
     explored = []
 
-    g_score[index(start)] = 0
-    open_set = MaxHeap()
-    open_set.push((-manhattan(start, goal), 0), start)
+    g_score[start_index] = 0
+    open_set = []
+    heap_push(open_set, -manhattan(start, goal) * key_scale, start_index)
     while open_set:
-        current = open_set.pop()
-        current_index = index(current)
-        if closed[current_index]:
+        current = heap_pop(open_set)
+        if closed[current]:
             continue
         explored.append(current)
-        if current == goal:
-            return PlanTrace(reconstruct(came_from, index, current), explored)
-        closed[current_index] = True
-        tentative = g_score[current_index] + 1
-        for dx, dy in NEIGHBORS:
-            neighbor = (current[0] + dx, current[1] + dy)
-            if not grid.is_free(*neighbor):
+        if current == goal_index:
+            return PlanTrace(reconstruct(came_from, current, width), [(index % width, index // width) for index in explored])
+        closed[current] = 1
+        tentative = g_score[current] + 1
+        x = current % width
+        y = current // width
+        for neighbor_x, neighbor_y, neighbor in (
+            (x + 1, y, current + 1),
+            (x - 1, y, current - 1),
+            (x, y + 1, current + width),
+            (x, y - 1, current - width),
+        ):
+            if not (0 <= neighbor_x < width and 0 <= neighbor_y < height) or not free[neighbor]:
                 continue
-            neighbor_index = index(neighbor)
-            if tentative < g_score[neighbor_index]:
-                g_score[neighbor_index] = tentative
-                came_from[neighbor_index] = current
-                open_set.push((-(tentative + manhattan(neighbor, goal)), tentative), neighbor)
-    return PlanTrace(None, explored)
+            if tentative < g_score[neighbor]:
+                g_score[neighbor] = tentative
+                came_from[neighbor] = current
+                estimate = tentative + abs(neighbor_x - goal_x) + abs(neighbor_y - goal_y)
+                heap_push(open_set, tentative - estimate * key_scale, neighbor)
+    return PlanTrace(None, [(index % width, index // width) for index in explored])
 
 
-def reconstruct(came_from, index, goal):
-    path = [goal]
-    cursor = came_from[index(goal)]
-    while cursor is not None:
+def reconstruct(came_from, goal_index, width):
+    path = [goal_index]
+    cursor = came_from[goal_index]
+    while cursor != -1:
         path.append(cursor)
-        cursor = came_from[index(cursor)]
+        cursor = came_from[cursor]
     path.reverse()
-    return path
+    return [(index % width, index // width) for index in path]
