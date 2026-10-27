@@ -1,0 +1,2 @@
+class Rejected(ValueError):
+    pass
