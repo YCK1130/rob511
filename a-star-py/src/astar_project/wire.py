@@ -1,3 +1,4 @@
+import bisect
 import json
 import math
 import re
@@ -11,15 +12,17 @@ WHITESPACE = frozenset(
 ESCAPES = {'"': '"', "\\": "\\", "/": "/", "n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f"}
 CHAR_DEBUG = {"\t": "\\t", "\r": "\\r", "\n": "\\n", "'": "\\'", "\\": "\\\\", "\0": "\\0"}
 NUMBER_CHARS = frozenset("0123456789")
-SAFE_INTEGER = 2 ** 53
 EXACT_OBJECT_LIMIT = 64 * 1024
-PLAIN_FLOAT_LOW = 1e-4
-PLAIN_FLOAT_HIGH = 1e16
 INTEGRAL_FLOAT = re.compile(r"\.0(?![0-9])")
 NEGATIVE_ZERO = re.compile(r"-0(?![0-9.])")
 FORMFEED_OR_BACKSPACE = re.compile(r"\\[bf]")
 EXACT_INTEGER_DIGITS = 15
 SURROGATE_ESCAPE = re.compile(r"\\u[dD][89a-fA-F]")
+STRING_TOKEN = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*"')
+NUMBER_MARKERS = (re.compile(r"e[+-]"), INTEGRAL_FLOAT)
+NUMBER_TOKEN_CHARS = frozenset("0123456789.+-e")
+STRING_ESCAPE = re.compile(r"\\(.)")
+RUST_ESCAPES = {"b": "\\u0008", "f": "\\u000c"}
 
 
 class WireError(ValueError):
@@ -277,37 +280,44 @@ def format_string(value):
     return "".join(pieces)
 
 
-class _NeedsExactEncoder(Exception):
-    pass
+def _rust_escape(match):
+    return RUST_ESCAPES.get(match.group(1), match.group(0))
 
 
-def _plain_number(value):
-    if value != value or value == 0 and math.copysign(1.0, value) < 0:
-        raise _NeedsExactEncoder
-    if value.is_integer():
-        if -SAFE_INTEGER <= value <= SAFE_INTEGER:
-            return int(value)
-        raise _NeedsExactEncoder
-    if not PLAIN_FLOAT_LOW <= abs(value) < PLAIN_FLOAT_HIGH:
-        raise _NeedsExactEncoder
-    return value
+def _number_span(text, position):
+    start = position
+    while start > 0 and text[start - 1] in NUMBER_TOKEN_CHARS:
+        start -= 1
+    end = position
+    while end < len(text) and text[end] in NUMBER_TOKEN_CHARS:
+        end += 1
+    return start, end
 
 
-def _plain(value):
-    kind = type(value)
-    if kind is float:
-        return _plain_number(value)
-    if kind is dict:
-        return {key: _plain(item) for key, item in value.items()}
-    if kind is list or kind is tuple:
-        return [_plain(item) for item in value]
-    if kind is str or kind is bool or value is None:
-        return value
-    if kind is int:
-        if -SAFE_INTEGER <= value <= SAFE_INTEGER:
-            return value
-        raise _NeedsExactEncoder
-    raise _NeedsExactEncoder
+def _reformat(text):
+    strings = [match.span() for match in STRING_TOKEN.finditer(text)]
+    string_starts = [start for start, _ in strings]
+    edits = {}
+    for start, end in strings:
+        token = text[start:end]
+        if "\\b" in token or "\\f" in token:
+            edits[start, end] = STRING_ESCAPE.sub(_rust_escape, token)
+    for marker in NUMBER_MARKERS:
+        for match in marker.finditer(text):
+            position = match.start()
+            index = bisect.bisect_right(string_starts, position) - 1
+            if index >= 0 and position < strings[index][1]:
+                continue
+            start, end = _number_span(text, position)
+            edits[start, end] = format_number(float(text[start:end]))
+    pieces = []
+    last = 0
+    for start, end in sorted(edits):
+        pieces.append(text[last:start])
+        pieces.append(edits[start, end])
+        last = end
+    pieces.append(text[last:])
+    return "".join(pieces)
 
 
 def encode(value):
@@ -315,16 +325,11 @@ def encode(value):
         try:
             text = json.dumps(value, separators=(",", ":"), ensure_ascii=False, allow_nan=False, check_circular=False)
         except (ValueError, TypeError):
-            text = None
-        if text is not None and not _needs_reformat(text):
-            return text
-    try:
-        text = json.dumps(_plain(value), separators=(",", ":"), ensure_ascii=False, allow_nan=False, check_circular=False)
-    except (_NeedsExactEncoder, TypeError):
-        return exact_encode(value)
-    if "\\b" in text or "\\f" in text:
-        return exact_encode(value)
-    return text
+            return exact_encode(value)
+        if _needs_reformat(text):
+            return _reformat(text)
+        return text
+    return exact_encode(value)
 
 
 def exact_encode(value):

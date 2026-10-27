@@ -9,6 +9,7 @@ def test_plan_path_rejects_bad_requests_with_specific_status():
         (support.plan_request((0.5, 0.5), (0.5, 0.5)), None, "no map received yet"),
         ({"goal": support.pose(0.5, 0.5)}, CORRIDOR, "missing 'start' or 'goal'"),
         ({"start": {"nope": None}, "goal": support.pose(0.5, 0.5)}, CORRIDOR, "malformed 'start' pose"),
+        ({"start": None, "goal": support.pose(0.5, 0.5)}, CORRIDOR, "malformed 'start' pose"),
         ({"start": support.pose(0.5, 0.5), "goal": {"pose": {}}}, CORRIDOR, "malformed 'goal' pose"),
         (support.plan_request((500.0, 500.0), (0.5, 0.5)), CORRIDOR, "start is outside the map"),
         (support.plan_request((0.5, 0.5), (-500.0, -500.0)), CORRIDOR, "goal is outside the map"),

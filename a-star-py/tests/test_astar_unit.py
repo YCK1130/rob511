@@ -47,7 +47,7 @@ def test_astar_path_length_matches_bfs_on_random_mazes():
             assert_valid_path(grid, path, start, goal)
 
 
-def test_astar_detours_and_reports_unreachable_or_blocked_goals():
+def test_astar_detours_follows_rust_tie_order_and_reports_unreachable_or_blocked_goals():
     walled = support.grid_from_rows([".....", ".#...", ".#.#.", ".#.#.", "....."])
     path = plan(walled, (0, 0), (4, 4))
     assert path is not None and len(path) == 9, path
@@ -61,3 +61,8 @@ def test_astar_detours_and_reports_unreachable_or_blocked_goals():
     assert trace.path is None and trace.explored == [(0, 0)], trace.explored
     open_grid = support.grid_from_rows(["." * 10] * 10)
     assert len(plan(open_grid, (0, 0), (9, 9))) == 19
+    pillar = support.grid_from_rows([".....", ".....", "..#..", ".....", "....."])
+    assert plan(pillar, (0, 2), (4, 2)) == [(0, 2), (1, 2), (1, 3), (2, 3), (3, 3), (4, 3), (4, 2)]
+    staggered = support.grid_from_rows([".....", ".#...", "...#.", "....."])
+    assert plan_with_exploration(staggered, (0, 0), (4, 3)).explored == [
+        (0, 0), (1, 0), (2, 0), (3, 0), (4, 0), (4, 1), (4, 2), (4, 3)]

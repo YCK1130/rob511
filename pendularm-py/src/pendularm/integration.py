@@ -129,6 +129,10 @@ class Number:
     def evaluate(self, time):
         return self.value
 
+    def compile(self):
+        value = self.value
+        return lambda time: value
+
     def __repr__(self):
         return repr(self.value)
 
@@ -136,6 +140,9 @@ class Number:
 class Time:
     def evaluate(self, time):
         return time
+
+    def compile(self):
+        return lambda time: time
 
     def __repr__(self):
         return "t"
@@ -147,6 +154,10 @@ class Negate:
 
     def evaluate(self, time):
         return -self.operand.evaluate(time)
+
+    def compile(self):
+        operand = self.operand.compile()
+        return lambda time: -operand(time)
 
     def __repr__(self):
         return "(-{!r})".format(self.operand)
@@ -161,6 +172,18 @@ class Binary:
     def evaluate(self, time):
         return BINARY[self.op](self.left.evaluate(time), self.right.evaluate(time))
 
+    def compile(self):
+        left = self.left.compile()
+        right = self.right.compile()
+        if self.op == "+":
+            return lambda time: left(time) + right(time)
+        if self.op == "-":
+            return lambda time: left(time) - right(time)
+        if self.op == "*":
+            return lambda time: left(time) * right(time)
+        operation = BINARY[self.op]
+        return lambda time: operation(left(time), right(time))
+
     def __repr__(self):
         return "({!r} {} {!r})".format(self.left, self.op, self.right)
 
@@ -172,6 +195,11 @@ class Call:
 
     def evaluate(self, time):
         return FUNCTIONS[self.name](self.argument.evaluate(time))
+
+    def compile(self):
+        function = FUNCTIONS[self.name]
+        argument = self.argument.compile()
+        return lambda time: function(argument(time))
 
     def __repr__(self):
         return "{}({!r})".format(self.name, self.argument)
@@ -192,6 +220,10 @@ class Expression:
 
     def evaluate(self, time):
         return float(self.tree.evaluate(time))
+
+    def compile(self):
+        tree = self.tree.compile()
+        return lambda time: float(tree(time))
 
     def __repr__(self):
         return "Expression({!r})".format(self.tree)

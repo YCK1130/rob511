@@ -2,7 +2,7 @@ import math
 
 from pendularm import wire
 from pendularm.errors import Rejected
-from pendularm.integration import Expression, State, parse_integrator, step
+from pendularm.integration import Expression, State, parse_integrator
 from pendularm.services import err, has_field, number, ok
 
 U64_MAX = float(2 ** 64 - 1)
@@ -38,14 +38,50 @@ def parse_request(args):
 
 
 def simulate(function, state, dt, steps, integrator):
+    acceleration = function.compile()
+    advance = ADVANCE[integrator]
     time = 0.0
+    position = state.position
+    velocity = state.velocity
     times = [time]
-    positions = [state.position]
-    velocities = [state.velocity]
+    positions = [position]
+    velocities = [velocity]
+    current = acceleration(time)
     for _ in range(steps):
-        state = step(integrator, time, state, dt, lambda t, x, v: function.evaluate(t))
+        position, velocity, current = advance(acceleration, time, position, velocity, dt, current)
         time += dt
         times.append(time)
-        positions.append(state.position)
-        velocities.append(state.velocity)
+        positions.append(position)
+        velocities.append(velocity)
     return {"times": times, "positions": positions, "velocities": velocities}
+
+
+def _euler(acceleration, time, position, velocity, dt, current):
+    return position + velocity * dt, velocity + current * dt, acceleration(time + dt)
+
+
+def _midpoint(acceleration, time, position, velocity, dt, current):
+    half = dt * 0.5
+    middle = acceleration(time + half)
+    mid_velocity = velocity + current * half
+    return position + mid_velocity * dt, velocity + middle * dt, acceleration(time + dt)
+
+
+def _verlet(acceleration, time, position, velocity, dt, current):
+    following = acceleration(time + dt)
+    return (position + velocity * dt + 0.5 * current * dt * dt,
+            velocity + 0.5 * (current + following) * dt, following)
+
+
+def _rk4(acceleration, time, position, velocity, dt, current):
+    half = dt * 0.5
+    middle = acceleration(time + half)
+    velocity2 = velocity + current * half
+    velocity3 = velocity + middle * half
+    velocity4 = velocity + middle * dt
+    following = acceleration(time + dt)
+    return (position + dt * (velocity + 2.0 * velocity2 + 2.0 * velocity3 + velocity4) / 6.0,
+            velocity + dt * (current + 2.0 * middle + 2.0 * middle + following) / 6.0, following)
+
+
+ADVANCE = {"euler": _euler, "midpoint": _midpoint, "verlet": _verlet, "rk4": _rk4}

@@ -33,7 +33,7 @@ def test_failed_plan_does_not_publish_path():
     assert blocked["status"] == "goal is blocked", blocked
 
 
-def test_newer_map_replaces_older_map():
+def test_newer_map_replaces_older_map_and_invalid_map_clears_it():
     with Rosbridge() as mapper:
         support.publish_map(mapper, support.corridor_map())
         with Rosbridge() as ros:
@@ -42,8 +42,11 @@ def test_newer_map_replaces_older_map():
             after = ros.call_service("/plan_path", support.plan_request((0.5, 0.5), (20.0, 20.0)))
             support.publish_map(mapper, support.map_message(0.5, 4, 3, -1.0, 2.0, [0, 0, 100, 0] + [0] * 8))
             shifted = ros.call_service("/plan_path", support.plan_request((-0.75, 2.25), (0.75, 2.25)))
+            support.publish_map(mapper, support.map_message(1.0, 3, 3, 0.0, 0.0, [0] * 8))
+            cleared = ros.call_service("/plan_path", support.plan_request((0.5, 0.5), (0.5, 0.5)))
     assert before["result"] is False and before["status"] == "goal is outside the map", before
     assert after["result"] is True and len(after["values"]["plan"]["poses"]) == 41, after["status"]
     assert shifted["result"] is True, shifted
     path = support.poses_xy(shifted["values"]["plan"])
     assert path[0] == (-0.75, 2.25) and path[-1] == (0.75, 2.25) and (0.25, 2.25) not in path, path
+    assert cleared["result"] is False and cleared["status"] == "no map received yet", cleared
