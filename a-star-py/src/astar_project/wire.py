@@ -1,13 +1,20 @@
+import json
 import math
+import re
 from decimal import Decimal
 
 NON_FINITE_LITERALS = False
 WHITESPACE = frozenset(
-    "\t\n\x0b\x0c\r \x85\xa0            "
-    "    　")
+    "\t\n\x0b\x0c\r \x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
+    "\u2028\u2029\u202f\u205f\u3000")
 ESCAPES = {'"': '"', "\\": "\\", "/": "/", "n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f"}
 CHAR_DEBUG = {"\t": "\\t", "\r": "\\r", "\n": "\\n", "'": "\\'", "\\": "\\\\", "\0": "\\0"}
 NUMBER_CHARS = frozenset("0123456789")
+SAFE_INTEGER = 2 ** 53
+EXACT_OBJECT_LIMIT = 64 * 1024
+PLAIN_FLOAT_LOW = 1e-4
+PLAIN_FLOAT_HIGH = 1e16
+SURROGATE_ESCAPE = re.compile(r"\\u[dD][89a-fA-F]")
 
 
 class WireError(ValueError):
@@ -160,7 +167,7 @@ class Parser:
                 self.fail("bad unicode escape")
             code = code * 16 + int(digit, 16)
         if 0xD800 <= code <= 0xDFFF:
-            return "�"
+            return "\ufffd"
         return chr(code)
 
     def digits(self):
@@ -187,7 +194,28 @@ class Parser:
             self.fail("bad number '{}': invalid float literal".format(literal))
 
 
+def _object_from_pairs(pairs):
+    result = JsonObject(pairs)
+    result.pairs = pairs
+    if len(result) != len(pairs):
+        for key, item in reversed(pairs):
+            result[key] = item
+    return result
+
+
+def _constant(name):
+    if NON_FINITE_LITERALS:
+        return {"NaN": math.nan, "Infinity": math.inf, "-Infinity": -math.inf}[name]
+    raise WireError(name)
+
+
 def decode(text):
+    if not SURROGATE_ESCAPE.search(text):
+        pairs_hook = _object_from_pairs if len(text) <= EXACT_OBJECT_LIMIT else None
+        try:
+            return json.loads(text, object_pairs_hook=pairs_hook, parse_int=float, parse_constant=_constant)
+        except (ValueError, RecursionError):
+            pass
     parser = Parser(text)
     parser.skip_whitespace()
     try:
@@ -233,7 +261,52 @@ def format_string(value):
     return "".join(pieces)
 
 
+class _NeedsExactEncoder(Exception):
+    pass
+
+
+def _plain_number(value):
+    if value != value or value == 0 and math.copysign(1.0, value) < 0:
+        raise _NeedsExactEncoder
+    if value.is_integer():
+        if -SAFE_INTEGER <= value <= SAFE_INTEGER:
+            return int(value)
+        raise _NeedsExactEncoder
+    if not PLAIN_FLOAT_LOW <= abs(value) < PLAIN_FLOAT_HIGH:
+        raise _NeedsExactEncoder
+    return value
+
+
+def _plain(value):
+    kind = type(value)
+    if kind is float:
+        return _plain_number(value)
+    if kind is dict:
+        return {key: _plain(item) for key, item in value.items()}
+    if kind is list or kind is tuple:
+        return [_plain(item) for item in value]
+    if kind is str or kind is bool or value is None:
+        return value
+    if kind is int:
+        if -SAFE_INTEGER <= value <= SAFE_INTEGER:
+            return value
+        raise _NeedsExactEncoder
+    if kind is JsonObject and len(value) == len(value.pairs):
+        return {key: _plain(item) for key, item in value.items()}
+    raise _NeedsExactEncoder
+
+
 def encode(value):
+    try:
+        text = json.dumps(_plain(value), separators=(",", ":"), ensure_ascii=False, allow_nan=False, check_circular=False)
+    except (_NeedsExactEncoder, TypeError):
+        return exact_encode(value)
+    if "\\b" in text or "\\f" in text:
+        return exact_encode(value)
+    return text
+
+
+def exact_encode(value):
     if value is None:
         return "null"
     if value is True:
@@ -248,11 +321,11 @@ def encode(value):
     if isinstance(value, str):
         return format_string(value)
     if isinstance(value, JsonObject):
-        return "{" + ",".join(format_string(str(key)) + ":" + encode(item) for key, item in value.pairs) + "}"
+        return "{" + ",".join(format_string(str(key)) + ":" + exact_encode(item) for key, item in value.pairs) + "}"
     if isinstance(value, dict):
-        return "{" + ",".join(format_string(str(key)) + ":" + encode(item) for key, item in value.items()) + "}"
+        return "{" + ",".join(format_string(str(key)) + ":" + exact_encode(item) for key, item in value.items()) + "}"
     if isinstance(value, (list, tuple)):
-        return "[" + ",".join(encode(item) for item in value) + "]"
+        return "[" + ",".join(exact_encode(item) for item in value) + "]"
     raise TypeError("cannot send {!r} as JSON".format(value))
 
 

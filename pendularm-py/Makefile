@@ -1,4 +1,4 @@
-RUNTIME := rosbridge_server arm_sim_node ik_node ik_action_node ik_trial_node
+RUNTIME := rosbridge_server ik_node ik_action_node ik_trial_node arm_sim_node
 
 .PHONY: build run test clean
 

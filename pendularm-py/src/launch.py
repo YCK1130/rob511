@@ -8,7 +8,6 @@ from pathlib import Path
 SOURCE = Path(__file__).resolve().parent
 GATEWAY = ("127.0.0.1", 9095)
 STARTUP_TIMEOUT = 5.0
-POLL_PERIOD = 0.1
 STOP_GRACE = 2.0
 
 
@@ -42,13 +41,10 @@ def stop(running):
 
 
 def supervise(running):
-    while True:
-        for component, process in running:
-            status = process.poll()
-            if status is not None:
-                print("launch: {} exited with status {}".format(component, status), file=sys.stderr, flush=True)
-                return status or 1
-        time.sleep(POLL_PERIOD)
+    component, process = running[-1]
+    status = process.wait()
+    print("launch: {} exited with status {}".format(component, status), file=sys.stderr, flush=True)
+    return status
 
 
 def main(components):

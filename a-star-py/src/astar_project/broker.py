@@ -201,9 +201,11 @@ class Broker:
             self.pending_calls.pop(correlation_id, None)
 
     def publish(self, topic, payload):
-        line = wire.encode({"op": "publish", "topic": topic, "msg": payload})
         with self._lock:
             writers = [writer for _, writer in self.subscribers.get(topic, [])]
+        if not writers:
+            return
+        line = wire.encode({"op": "publish", "topic": topic, "msg": payload})
         for writer in writers:
             writer.send_line(line)
 

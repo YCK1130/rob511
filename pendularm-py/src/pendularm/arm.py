@@ -247,8 +247,16 @@ def _load_libm_hypot():
 hypot = _load_libm_hypot()
 
 
+def sin(angle):
+    return math.sin(angle) if math.isfinite(angle) else math.nan
+
+
+def cos(angle):
+    return math.cos(angle) if math.isfinite(angle) else math.nan
+
+
 def sincos(angle):
-    return math.sin(angle), math.cos(angle)
+    return sin(angle), cos(angle)
 
 
 def rust_sum(values):
@@ -290,7 +298,7 @@ def gravity_load(params, q):
     return [
         rust_sum(
             params.masses[link] * params.gravity * rust_sum(
-                _segment_scale(params.lengths, segment, link) * math.cos(phi[segment])
+                _segment_scale(params.lengths, segment, link) * cos(phi[segment])
                 for segment in range(joint, link + 1))
             for link in range(joint, n))
         for joint in range(n)

@@ -60,6 +60,6 @@ def two_link(l1, l2, x, y):
 
 def forward_kinematics(lengths, q):
     phi = absolute_angles(q)
-    x = rust_sum(length * math.cos(angle) for length, angle in zip(lengths, phi))
-    y = rust_sum(length * math.sin(angle) for length, angle in zip(lengths, phi))
+    x = rust_sum(length * arm.cos(angle) for length, angle in zip(lengths, phi))
+    y = rust_sum(length * arm.sin(angle) for length, angle in zip(lengths, phi))
     return x, y
