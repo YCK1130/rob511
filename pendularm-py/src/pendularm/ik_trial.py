@@ -3,8 +3,8 @@ from dataclasses import dataclass
 from typing import List, Optional
 
 from pendularm import arm, ik_action
-from pendularm.errors import Rejected
 from pendularm.ik_action import REACHED, Target
+from pendularm.lib.errors import Rejected
 
 DEFAULT_DURATION = 60.0
 IDLE = "idle"

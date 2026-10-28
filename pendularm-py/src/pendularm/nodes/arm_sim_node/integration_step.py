@@ -1,9 +1,9 @@
 import math
 
-from pendularm import wire
-from pendularm.errors import Rejected
 from pendularm.integration import Expression, State, parse_integrator
-from pendularm.services import err, has_field, number, ok
+from pendularm.lib import wire
+from pendularm.lib.errors import Rejected
+from pendularm.lib.services import err, has_field, number, ok
 
 U64_MAX = float(2 ** 64 - 1)
 

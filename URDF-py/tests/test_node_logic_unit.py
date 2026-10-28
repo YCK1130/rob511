@@ -4,10 +4,10 @@ import shutil
 import tempfile
 
 import support
-from urdf_fk import wire
-from urdf_fk.errors import Rejected
 from urdf_fk.fsm import Fsm, FsmDocument
 from urdf_fk.kinematics import Edge
+from urdf_fk.lib import wire
+from urdf_fk.lib.errors import Rejected
 from urdf_fk.msgs import Stamp, parse_joint_state, parse_joint_trajectory, parse_tf, pose_message, tf_message
 from urdf_fk.nodes.finite_state_machine_node.services import (
     FIRE_TRANSITION, GET_LOGIC, LIST_SAVED, LOAD_FROM_FILE, SAVE_TO_FILE, SET_RUNNING, UPDATE_LOGIC, FsmNode,

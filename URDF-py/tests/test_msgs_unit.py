@@ -1,6 +1,6 @@
 import support
-from urdf_fk import wire
 from urdf_fk.kinematics import Edge
+from urdf_fk.lib import wire
 from urdf_fk.msgs import (
     GLOBAL_FRAME, ZERO_STAMP, JointState, Stamp, joint_state_message, joint_trajectory_message, parse_joint_state,
     parse_joint_trajectory, parse_pose, parse_tf, pose_message, tf_message, xform_world_message,

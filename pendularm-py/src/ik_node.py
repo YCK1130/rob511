@@ -1,5 +1,5 @@
+from pendularm.lib.transport import GATEWAY
 from pendularm.nodes.ik_node import node
-from pendularm.transport import GATEWAY
 
 
 def main():

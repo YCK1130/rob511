@@ -1,6 +1,6 @@
 import math
 
-from astar_project import wire
+from astar_project.lib import wire
 
 FREE_BELOW = 50
 INDEX_LIMIT = 2 ** 63 - 1

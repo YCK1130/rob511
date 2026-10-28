@@ -4,7 +4,7 @@ from collections import deque
 from dataclasses import dataclass
 from typing import List, Optional, Union
 
-from urdf_fk.errors import Rejected
+from urdf_fk.lib.errors import Rejected
 from urdf_fk.transform import IDENTITY, UNIT_X, ZERO, Transform, Vec3
 
 XML_WHITESPACE = " \t\r\n"

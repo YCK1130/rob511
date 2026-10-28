@@ -1,7 +1,7 @@
 import threading
 
-from astar_project import wire
-from astar_project.transport import LineWriter, connect_with_retry, read_lines
+from astar_project.lib import wire
+from astar_project.lib.transport import LineWriter, connect_with_retry, read_lines
 
 
 class NodeClient:

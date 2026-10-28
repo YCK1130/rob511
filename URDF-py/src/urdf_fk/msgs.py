@@ -2,8 +2,8 @@ import math
 from dataclasses import dataclass, field
 from typing import List, Tuple
 
-from urdf_fk import wire
 from urdf_fk.kinematics import Edge
+from urdf_fk.lib import wire
 from urdf_fk.transform import Quat, Transform, Vec3
 
 GLOBAL_FRAME = "global_frame"

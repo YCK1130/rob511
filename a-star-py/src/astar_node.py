@@ -1,5 +1,5 @@
+from astar_project.lib.transport import GATEWAY
 from astar_project.nodes import planner_node
-from astar_project.transport import GATEWAY
 
 
 def main():

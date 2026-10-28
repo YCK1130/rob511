@@ -1,8 +1,8 @@
 import math
 
 import support
-from pendularm.errors import Rejected
 from pendularm.ik import forward_kinematics, solve
+from pendularm.lib.errors import Rejected
 
 
 def assert_round_trip(lengths, x, y, phi=None):

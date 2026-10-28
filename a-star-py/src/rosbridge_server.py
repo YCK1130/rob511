@@ -1,6 +1,6 @@
-from astar_project.broker import Broker
-from astar_project.server import serve
-from astar_project.transport import GATEWAY, listen
+from astar_project.lib.broker import Broker
+from astar_project.lib.server import serve
+from astar_project.lib.transport import GATEWAY, listen
 
 
 def main():

@@ -3,8 +3,8 @@ import socket
 import sys
 from pathlib import Path
 
-from astar_project import wire
-from astar_project.transport import GATEWAY
+from astar_project.lib import wire
+from astar_project.lib.transport import GATEWAY
 
 MAP_FILE = Path(__file__).resolve().parent.parent / "maps" / "student_map.json"
 

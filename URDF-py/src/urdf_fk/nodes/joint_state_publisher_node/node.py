@@ -1,7 +1,7 @@
 import threading
 import time
 
-from urdf_fk.nodes.client import (
+from urdf_fk.lib.client import (
     DEMO_HEARTBEAT_TIMEOUT, RECONNECT_DELAY, SERVICE_TIMEOUT, Call, NodeClient, Publish, inbound,
 )
 from urdf_fk.nodes.description_watcher import spawn_description_watcher

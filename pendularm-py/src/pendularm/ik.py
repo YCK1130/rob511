@@ -2,7 +2,7 @@ import math
 
 from pendularm import arm
 from pendularm.arm import absolute_angles, clamp, rust_sum
-from pendularm.errors import Rejected
+from pendularm.lib.errors import Rejected
 
 REACH_EPSILON = 1e-9
 BEYOND_REACH = "target is beyond the arm's full extension"

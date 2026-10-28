@@ -2,7 +2,7 @@ import queue
 import threading
 import time
 
-from pendularm import wire
+from astar_project.lib import wire
 
 HEARTBEAT_CHECK_PERIOD = 0.05
 

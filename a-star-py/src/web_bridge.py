@@ -2,8 +2,8 @@ import socket
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from astar_project import wire
-from astar_project.transport import GATEWAY
+from astar_project.lib import wire
+from astar_project.lib.transport import GATEWAY
 
 BRIDGE_ADDRESS = ("127.0.0.1", 8090)
 PAGE = (Path(__file__).resolve().parent / "web_bridge_ui.html").read_bytes()

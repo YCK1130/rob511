@@ -2,7 +2,8 @@ import math
 from dataclasses import dataclass, field
 from typing import Optional, Tuple
 
-from astar_project import astar, wire
+from astar_project import astar
+from astar_project.lib import wire
 
 PATH_TOPIC = "/path"
 

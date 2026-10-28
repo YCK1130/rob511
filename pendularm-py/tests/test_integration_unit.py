@@ -1,8 +1,8 @@
 import math
 
 import support
-from pendularm.errors import Rejected
 from pendularm.integration import Expression, State, step
+from pendularm.lib.errors import Rejected
 
 
 def evaluate(text, t):

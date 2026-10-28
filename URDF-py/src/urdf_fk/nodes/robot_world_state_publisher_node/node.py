@@ -1,7 +1,7 @@
 import threading
 import time
 
-from urdf_fk.nodes.client import HEARTBEAT_TIMEOUT, SERVICE_TIMEOUT, NodeClient, Publish, inbound
+from urdf_fk.lib.client import HEARTBEAT_TIMEOUT, SERVICE_TIMEOUT, NodeClient, Publish, inbound
 from urdf_fk.nodes.robot_world_state_publisher_node.services import WorldState
 
 XFORM_WORLD_PERIOD = 0.1

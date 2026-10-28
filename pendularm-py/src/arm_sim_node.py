@@ -1,7 +1,7 @@
 import os
 
+from pendularm.lib.transport import GATEWAY
 from pendularm.nodes.arm_sim_node import node
-from pendularm.transport import GATEWAY
 
 
 def link_count():

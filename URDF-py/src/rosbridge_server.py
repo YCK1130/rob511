@@ -1,6 +1,6 @@
-from urdf_fk.broker import Broker
-from urdf_fk.server import serve
-from urdf_fk.transport import GATEWAY, listen
+from urdf_fk.lib.broker import Broker
+from urdf_fk.lib.server import serve
+from urdf_fk.lib.transport import GATEWAY, listen
 
 
 def main():

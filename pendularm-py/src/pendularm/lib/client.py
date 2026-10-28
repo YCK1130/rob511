@@ -3,15 +3,13 @@ import queue
 import threading
 from dataclasses import dataclass
 
-from urdf_fk import wire
-from urdf_fk.errors import Rejected
-from urdf_fk.transport import LineWriter, connect_with_retry, read_lines
+from pendularm.lib import wire
+from pendularm.lib.errors import Rejected
+from pendularm.lib.transport import LineWriter, connect_with_retry, read_lines
 
 HEARTBEAT_TIMEOUT = 3.0
 SERVICE_TIMEOUT = 5.0
 CALL_TIMEOUT = 2.0
-DEMO_HEARTBEAT_TIMEOUT = 10.0
-RECONNECT_DELAY = 1.0
 CLOSED = object()
 
 

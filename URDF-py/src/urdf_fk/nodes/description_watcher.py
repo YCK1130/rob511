@@ -1,7 +1,7 @@
 import threading
 import time
 
-from urdf_fk.errors import Rejected
+from urdf_fk.lib.errors import Rejected
 from urdf_fk.nodes.param_server_node.node import get_param
 
 ROBOT_DESCRIPTION = "robot_description"

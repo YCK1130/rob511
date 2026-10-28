@@ -2,11 +2,11 @@ import threading
 import time
 
 from pendularm.arm import Arm
-from pendularm.errors import Rejected
-from pendularm.nodes.arm_sim_node import integration_step, services
-from pendularm.nodes.client import (
+from pendularm.lib.client import (
     CALL_TIMEOUT, HEARTBEAT_TIMEOUT, SERVICE_TIMEOUT, Call, NodeClient, Publish, inbound,
 )
+from pendularm.lib.errors import Rejected
+from pendularm.nodes.arm_sim_node import integration_step, services
 
 CONTROL_HZ = 60.0
 INTEGRATION_STEP = "/arm_sim/integration_step"

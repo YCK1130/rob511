@@ -1,5 +1,5 @@
-from urdf_fk import wire
-from urdf_fk.services import err, ok, rejected
+from urdf_fk.lib import wire
+from urdf_fk.lib.services import err, ok, rejected
 
 SET_PARAM = "/param_server/set_param"
 GET_PARAM = "/param_server/get_param"

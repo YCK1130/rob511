@@ -1,5 +1,5 @@
+from urdf_fk.lib.transport import GATEWAY
 from urdf_fk.nodes.finite_state_machine_node import node
-from urdf_fk.transport import GATEWAY
 
 
 def main():

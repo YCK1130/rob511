@@ -1,8 +1,8 @@
 import math
 
 import support
-from pendularm import wire
 from pendularm.integration import Expression, State
+from pendularm.lib import wire
 from pendularm.nodes.arm_sim_node.integration_step import simulate
 
 

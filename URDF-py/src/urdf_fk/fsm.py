@@ -2,8 +2,8 @@ import math
 from dataclasses import dataclass, field
 from typing import List, Optional
 
-from urdf_fk import wire
-from urdf_fk.errors import Rejected
+from urdf_fk.lib import wire
+from urdf_fk.lib.errors import Rejected
 
 
 def string_field(value, name):

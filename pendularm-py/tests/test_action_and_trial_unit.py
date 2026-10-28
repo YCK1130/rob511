@@ -2,9 +2,9 @@ import math
 
 import support
 from pendularm import ik
-from pendularm.errors import Rejected
 from pendularm.ik_action import DEFAULT_EPSILON, DEFAULT_SUCCESS_HOLD, PREEMPTED, REACHED, IkAction, Target, goal_options
 from pendularm.ik_trial import IkTrial, sample_reachable_target
+from pendularm.lib.errors import Rejected
 from pendularm.rng import Rng
 
 LENGTHS = [1.0, 1.0]

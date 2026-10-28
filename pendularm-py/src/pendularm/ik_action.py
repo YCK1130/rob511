@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from typing import List, Optional
 
 from pendularm import ik
-from pendularm.errors import Rejected
+from pendularm.lib.errors import Rejected
 
 DEFAULT_EPSILON = 0.01
 DEFAULT_SUCCESS_HOLD = 0.0

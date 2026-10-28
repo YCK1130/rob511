@@ -1,8 +1,8 @@
 import math
 from collections import namedtuple
 
-from pendularm import wire
-from pendularm.errors import Rejected
+from pendularm.lib import wire
+from pendularm.lib.errors import Rejected
 
 INTEGRATORS = ("euler", "midpoint", "verlet", "rk4")
 

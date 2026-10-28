@@ -1,7 +1,8 @@
 import threading
 
-from astar_project import heap, wire
-from astar_project.nodes.client import NodeClient, service_response_message
+from astar_project import heap
+from astar_project.lib import wire
+from astar_project.lib.client import NodeClient, service_response_message
 from astar_project.services import err, ok
 
 HEARTBEAT_TIMEOUT = 1.0

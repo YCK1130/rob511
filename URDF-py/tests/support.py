@@ -8,7 +8,7 @@ SOURCE = ROOT / "src"
 if str(SOURCE) not in sys.path:
     sys.path.insert(0, str(SOURCE))
 
-from urdf_fk.errors import Rejected
+from urdf_fk.lib.errors import Rejected
 from urdf_fk.urdf import parse_robot
 
 TWO_LINK_ARM = """<?xml version="1.0"?>

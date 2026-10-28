@@ -1,5 +1,5 @@
-from urdf_fk.errors import Rejected
-from urdf_fk.nodes.client import CALL_TIMEOUT, HEARTBEAT_TIMEOUT, SERVICE_TIMEOUT, Call, NodeClient, inbound
+from urdf_fk.lib.client import CALL_TIMEOUT, HEARTBEAT_TIMEOUT, SERVICE_TIMEOUT, Call, NodeClient, inbound
+from urdf_fk.lib.errors import Rejected
 from urdf_fk.nodes.param_server_node.services import GET_PARAM, SET_PARAM, ParamStore, get_request, parse_version, set_request
 
 

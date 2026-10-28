@@ -1,9 +1,9 @@
 import math
 
-from urdf_fk.errors import Rejected
+from urdf_fk.lib.errors import Rejected
+from urdf_fk.lib.services import ok
 from urdf_fk.msgs import JointState, Stamp, joint_state_message, parse_joint_trajectory
 from urdf_fk.nodes.robot_state_publisher_node.services import parse_description
-from urdf_fk.services import ok
 from urdf_fk.servo import SERVO_GAIN, Servo
 
 JOINT_STATES = "/joint_states"

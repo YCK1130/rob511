@@ -1,8 +1,8 @@
 from dataclasses import dataclass
 
-from urdf_fk import wire
-from urdf_fk.errors import Rejected
 from urdf_fk.kinematics import joint_edges
+from urdf_fk.lib import wire
+from urdf_fk.lib.errors import Rejected
 from urdf_fk.msgs import ZERO_STAMP, parse_joint_state, tf_message
 from urdf_fk.urdf import parse_robot
 

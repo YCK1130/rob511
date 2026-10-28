@@ -1,8 +1,9 @@
 import threading
 
-from astar_project import services, wire
+from astar_project import services
 from astar_project.grid import OccupancyGrid
-from astar_project.nodes.client import NodeClient, publish_message, service_response_message
+from astar_project.lib import wire
+from astar_project.lib.client import NodeClient, publish_message, service_response_message
 
 MAP_TOPIC = "/map"
 HEARTBEAT_TIMEOUT = 1.0

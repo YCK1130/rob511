@@ -2,12 +2,13 @@ import itertools
 import queue
 import threading
 
-from urdf_fk import wire
-from urdf_fk.broker import new_waiter
-from urdf_fk.transport import LineWriter, read_lines, tune
+from pendularm.lib import wire
+from pendularm.lib.broker import new_waiter
+from pendularm.lib.transport import LineWriter, read_lines, tune
 
 FORWARDED_CALL_TIMEOUT = 0.8
 DEFAULT_SERVICE_TIMEOUT_MS = 5000.0
+U64_MAX = 2 ** 64 - 1
 
 
 def serve(listener, broker):
@@ -46,22 +47,22 @@ class ClientSession:
         }
 
     def run(self):
-        try:
-            for line in read_lines(self.sock):
-                if not line.strip():
-                    continue
-                try:
-                    message = wire.decode(line)
-                except wire.WireError as error:
-                    self.send_status("error", str(error), None)
-                    continue
-                if not isinstance(message, dict):
-                    message = {}
-                if self.dispatch(message) == "closed":
-                    return
-        finally:
-            self.broker.unsubscribe_all(self.client_id)
-            self.sock.close()
+        for line in read_lines(self.sock):
+            if wire.is_blank(line):
+                continue
+            try:
+                message = wire.decode(line)
+            except wire.WireError as error:
+                self.send_status("error", str(error), None)
+                continue
+            if not isinstance(message, dict):
+                message = {}
+            if self.dispatch(message) == "closed":
+                if not self.broker.references(self.client_id):
+                    self.sock.close()
+                return
+        self.broker.unsubscribe_all(self.client_id)
+        self.sock.close()
 
     def dispatch(self, message):
         op = wire.text(message.get("op")) or ""
@@ -206,7 +207,11 @@ def _whole_millis(milliseconds):
 
 
 def _correlation_id(value):
-    digits = wire.text(value)
-    if digits is None or not digits.isdigit() or not digits.isascii():
+    text = wire.text(value)
+    if text is None:
         return None
-    return int(digits)
+    digits = text[1:] if text.startswith("+") else text
+    if not digits or not digits.isascii() or not digits.isdigit():
+        return None
+    number = int(digits)
+    return number if number <= U64_MAX else None

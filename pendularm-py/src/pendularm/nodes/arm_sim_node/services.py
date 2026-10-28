@@ -1,8 +1,8 @@
 import math
 
-from pendularm import wire
-from pendularm.errors import Rejected
-from pendularm.services import has_field, ok, optional_number, parse_numbers, rejected
+from pendularm.lib import wire
+from pendularm.lib.errors import Rejected
+from pendularm.lib.services import has_field, ok, optional_number, parse_numbers, rejected
 
 
 def joint_names(links):

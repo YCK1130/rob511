@@ -1,8 +1,8 @@
 import threading
 import time
 
-from urdf_fk.errors import Rejected
-from urdf_fk.nodes.client import HEARTBEAT_TIMEOUT, SERVICE_TIMEOUT, NodeClient, Publish, inbound
+from urdf_fk.lib.client import HEARTBEAT_TIMEOUT, SERVICE_TIMEOUT, NodeClient, Publish, inbound
+from urdf_fk.lib.errors import Rejected
 from urdf_fk.nodes.description_watcher import spawn_description_watcher
 from urdf_fk.nodes.param_server_node.node import set_param
 from urdf_fk.nodes.robot_state_publisher_node.services import DESCRIPTION_STATUS, RobotState, parse_description

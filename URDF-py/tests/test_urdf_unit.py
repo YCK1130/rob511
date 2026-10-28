@@ -1,8 +1,8 @@
 import support
 from support import rejected
+from urdf_fk.lib.errors import Rejected
 from urdf_fk.transform import UNIT_X, ZERO, Vec3
 from urdf_fk.urdf import Box, Cylinder, Mesh, Sphere, parse_number, parse_robot, parse_vec3
-from urdf_fk.errors import Rejected
 
 SPEC_EXAMPLE = support.TWO_LINK_ARM.replace(
     '<link name="forearm"/>', '<link name="forearm"/>\n  <gazebo reference="forearm"><material>Gazebo/Grey</material></gazebo>')

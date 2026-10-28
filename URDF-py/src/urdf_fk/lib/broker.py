@@ -2,7 +2,7 @@ import queue
 import threading
 import time
 
-from astar_project import wire
+from urdf_fk.lib import wire
 
 HEARTBEAT_CHECK_PERIOD = 0.05
 
@@ -129,14 +129,6 @@ class Broker:
     def unsubscribe_all(self, client_id):
         self.disconnect_client(client_id, "connection_closed")
 
-    def references(self, client_id):
-        with self._lock:
-            return (
-                client_id in self.nodes
-                or any(provider.client_id == client_id for provider in self.service_providers.values())
-                or any(entry[0] == client_id for subscribers in self.subscribers.values() for entry in subscribers)
-            )
-
     def advertise_topic(self, topic, client_id):
         with self._lock:
             self.advertised_topics.add((client_id, topic))
@@ -201,11 +193,9 @@ class Broker:
             self.pending_calls.pop(correlation_id, None)
 
     def publish(self, topic, payload):
+        line = wire.encode({"op": "publish", "topic": topic, "msg": payload})
         with self._lock:
             writers = [writer for _, writer in self.subscribers.get(topic, [])]
-        if not writers:
-            return
-        line = wire.encode({"op": "publish", "topic": topic, "msg": payload})
         for writer in writers:
             writer.send_line(line)
 

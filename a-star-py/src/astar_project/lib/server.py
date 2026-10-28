@@ -2,9 +2,9 @@ import itertools
 import queue
 import threading
 
-from astar_project import wire
-from astar_project.broker import new_waiter
-from astar_project.transport import LineWriter, read_lines, tune
+from astar_project.lib import wire
+from astar_project.lib.broker import new_waiter
+from astar_project.lib.transport import LineWriter, read_lines, tune
 
 FORWARDED_CALL_TIMEOUT = 0.8
 DEFAULT_SERVICE_TIMEOUT_MS = 5000.0

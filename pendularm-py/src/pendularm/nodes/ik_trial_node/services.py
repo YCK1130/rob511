@@ -1,8 +1,8 @@
 from dataclasses import dataclass
 from typing import Optional
 
+from pendularm.lib.services import optional_number
 from pendularm.nodes.ik_action_node.services import target_message
-from pendularm.services import optional_number
 
 START = "/ik_trial/start"
 SKIP = "/ik_trial/skip"

@@ -2,7 +2,7 @@ import math
 
 import support
 from rosbridge_client import Rosbridge
-from urdf_fk import wire
+from urdf_fk.lib import wire
 from urdf_fk.msgs import parse_tf
 from urdf_fk.transform import IDENTITY, Quat, Transform, Vec3
 

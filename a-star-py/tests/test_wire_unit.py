@@ -1,7 +1,7 @@
 import math
 
 import support
-from astar_project import wire
+from astar_project.lib import wire
 
 
 def rejection(text):

@@ -2,8 +2,8 @@ import math
 from dataclasses import dataclass, field
 from typing import List, Tuple
 
-from urdf_fk import wire
-from urdf_fk.errors import Rejected
+from urdf_fk.lib import wire
+from urdf_fk.lib.errors import Rejected
 
 
 @dataclass

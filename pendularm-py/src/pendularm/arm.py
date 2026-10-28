@@ -2,7 +2,7 @@ import ctypes
 import math
 
 from pendularm import integration
-from pendularm.errors import Rejected
+from pendularm.lib.errors import Rejected
 
 INTEGRAL_LIMIT = 100.0
 DEFAULT_KP = 200.0

@@ -1,6 +1,6 @@
-from pendularm.broker import Broker
-from pendularm.server import serve
-from pendularm.transport import GATEWAY, listen
+from pendularm.lib.broker import Broker
+from pendularm.lib.server import serve
+from pendularm.lib.transport import GATEWAY, listen
 
 
 def main():
