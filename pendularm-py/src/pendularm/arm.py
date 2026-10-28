@@ -256,7 +256,9 @@ def cos(angle):
 
 
 def sincos(angle):
-    return sin(angle), cos(angle)
+    if math.isfinite(angle):
+        return math.sin(angle), math.cos(angle)
+    return math.nan, math.nan
 
 
 def rust_sum(values):
@@ -270,64 +272,95 @@ def _segment_scale(lengths, segment, link):
     return 0.5 * lengths[segment] if segment == link else lengths[segment]
 
 
+def _accumulate_links(params, rotations, first, mass, full_x, full_y, snapshots=None):
+    lengths = params.lengths
+    masses = params.masses
+    for link in range(first, len(rotations)):
+        if snapshots is not None:
+            snapshots.append(([list(row) for row in mass], full_x, full_y))
+        sine, cosine = rotations[link]
+        half = 0.5 * lengths[link]
+        whole = lengths[link]
+        xs = [x - half * sine for x in full_x] + [0.0 - half * sine]
+        ys = [y + half * cosine for y in full_y] + [0.0 + half * cosine]
+        full_x = [x - whole * sine for x in full_x] + [0.0 - whole * sine]
+        full_y = [y + whole * cosine for y in full_y] + [0.0 + whole * cosine]
+        m = masses[link]
+        inertia = m * lengths[link] * lengths[link] / 12.0
+        for row in range(link + 1):
+            mass_row = mass[row]
+            x_row = xs[row]
+            y_row = ys[row]
+            for col in range(link + 1):
+                mass_row[col] += m * (x_row * xs[col] + y_row * ys[col]) + inertia
+    return mass
+
+
+def _mass_with_snapshots(params, q):
+    n = len(q)
+    rotations = [sincos(angle) for angle in absolute_angles(q)]
+    snapshots = []
+    mass = _accumulate_links(params, rotations, 0, [[0.0] * n for _ in range(n)], [], [], snapshots)
+    return mass, rotations, snapshots
+
+
 def mass_matrix(params, q):
     n = len(q)
-    mass = [[0.0] * n for _ in range(n)]
-    phi = absolute_angles(q)
-    rotations = [sincos(angle) for angle in phi]
-    for link in range(n):
-        jacobian = [[0.0, 0.0] for _ in range(n)]
-        for joint in range(link + 1):
-            column = jacobian[joint]
-            for segment in range(joint, link + 1):
-                scale = _segment_scale(params.lengths, segment, link)
-                sine, cosine = rotations[segment]
-                column[0] -= scale * sine
-                column[1] += scale * cosine
-        m = params.masses[link]
-        inertia = m * params.lengths[link] * params.lengths[link] / 12.0
-        for row in range(link + 1):
-            for col in range(link + 1):
-                mass[row][col] += m * (jacobian[row][0] * jacobian[col][0] + jacobian[row][1] * jacobian[col][1]) + inertia
-    return mass
+    rotations = [sincos(angle) for angle in absolute_angles(q)]
+    return _accumulate_links(params, rotations, 0, [[0.0] * n for _ in range(n)], [], [])
 
 
 def gravity_load(params, q):
     n = len(q)
-    phi = absolute_angles(q)
-    return [
-        rust_sum(
-            params.masses[link] * params.gravity * rust_sum(
-                _segment_scale(params.lengths, segment, link) * cos(phi[segment])
-                for segment in range(joint, link + 1))
-            for link in range(joint, n))
-        for joint in range(n)
-    ]
+    lengths = params.lengths
+    cosines = [cos(angle) for angle in absolute_angles(q)]
+    loads = []
+    for joint in range(n):
+        total = -0.0
+        partial = -0.0
+        for link in range(joint, n):
+            arm_sum = partial + 0.5 * lengths[link] * cosines[link]
+            partial = partial + lengths[link] * cosines[link]
+            total += params.masses[link] * params.gravity * arm_sum
+        loads.append(total)
+    return loads
 
 
-def coriolis(params, q, qdot):
+def _perturbed_mass(params, q, axis, offset, rotations, snapshots):
+    shifted = list(q)
+    shifted[axis] += offset
+    moved = rotations[:axis] + [sincos(angle) for angle in absolute_angles(shifted)[axis:]]
+    mass, full_x, full_y = snapshots[axis]
+    return _accumulate_links(params, moved, axis, [list(row) for row in mass], full_x, full_y)
+
+
+def _coriolis_from(params, q, qdot, rotations, snapshots):
     n = len(q)
+    scale = 2.0 * FD_STEP
     derivative = []
     for axis in range(n):
-        plus = list(q)
-        minus = list(q)
-        plus[axis] += FD_STEP
-        minus[axis] -= FD_STEP
-        upper = mass_matrix(params, plus)
-        lower = mass_matrix(params, minus)
-        derivative.append([[(upper[row][col] - lower[row][col]) / (2.0 * FD_STEP) for col in range(n)] for row in range(n)])
+        upper = _perturbed_mass(params, q, axis, FD_STEP, rotations, snapshots)
+        lower = _perturbed_mass(params, q, axis, -FD_STEP, rotations, snapshots)
+        derivative.append([[(upper[row][col] - lower[row][col]) / scale for col in range(n)] for row in range(n)])
     result = [0.0] * n
     for i in range(n):
+        total = 0.0
         for j in range(n):
             for k in range(n):
                 christoffel = 0.5 * (derivative[k][i][j] + derivative[j][i][k] - derivative[i][j][k])
-                result[i] += christoffel * qdot[j] * qdot[k]
+                total += christoffel * qdot[j] * qdot[k]
+        result[i] = total
     return result
 
 
+def coriolis(params, q, qdot):
+    _, rotations, snapshots = _mass_with_snapshots(params, q)
+    return _coriolis_from(params, q, qdot, rotations, snapshots)
+
+
 def acceleration(params, q, qdot, effort, time=0.0):
-    mass = mass_matrix(params, q)
-    velocity_terms = coriolis(params, q, qdot)
+    mass, rotations, snapshots = _mass_with_snapshots(params, q)
+    velocity_terms = _coriolis_from(params, q, qdot, rotations, snapshots)
     gravity = gravity_load(params, q)
     rhs = [effort[i] - velocity_terms[i] - gravity[i] for i in range(len(q))]
     solution = solve(mass, rhs)
