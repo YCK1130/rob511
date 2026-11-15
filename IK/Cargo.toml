@@ -1,0 +1,7 @@
+[package]
+name = "robot_ik"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+roxmltree = { path = "vendor/roxmltree", default-features = false, features = ["std"] }
