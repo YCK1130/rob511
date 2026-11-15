@@ -3,3 +3,6 @@
 .vscode
 submission*.tar.gz
 /portfolio/
+__pycache__/
+*.pyc
+*-student-kit.zip
