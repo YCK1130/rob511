@@ -30,4 +30,4 @@ Never expose `make demo` (port 9095) or the viewer bridge (8088/8089) to the int
 any client set parameters, deploy FSMs, and write files. Both bind to 127.0.0.1 only.
 
 Browsers block autoplay with sound, so the page starts muted and turns the sound on at the first
-click, tap, or key press, or with the Sound on button.
+click, tap, or key press, or with the "Turn sound on" button.
