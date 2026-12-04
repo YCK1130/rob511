@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+tests/.build/
+.DS_Store
+submission*.tar.gz
+parity/

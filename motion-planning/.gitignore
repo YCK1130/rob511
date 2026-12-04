@@ -1,0 +1,6 @@
+/target
+.DS_Store
+.vscode
+submission*.tar.gz
+tests/.build/
+__pycache__/
