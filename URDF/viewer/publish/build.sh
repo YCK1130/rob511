@@ -41,7 +41,7 @@ if [ "$record" = 0 ]; then
 fi
 
 rm -rf "$dist"
-mkdir -p "$dist/js" "$dist/vendor/three/addons/controls" "$dist/vendor/three/addons/loaders" "$dist/robots" "$dist/audio" "$dist/data" "$dist/meshes"
+mkdir -p "$dist/js" "$dist/fonts" "$dist/vendor/three/addons/controls" "$dist/vendor/three/addons/loaders" "$dist/robots" "$dist/audio" "$dist/data" "$dist/meshes"
 
 unpack="$(mktemp -d)"
 trap 'rm -rf "$unpack"' EXIT
@@ -53,6 +53,7 @@ cp "$unpack/package/examples/jsm/controls/OrbitControls.js" "$dist/vendor/three/
 cp "$unpack"/package/examples/jsm/loaders/{STLLoader,ColladaLoader,TGALoader}.js "$dist/vendor/three/addons/loaders/"
 
 cp "$here/site/style.css" "$here/site/favicon.svg" "$dist/"
+cp "$here"/site/fonts/*.woff2 "$dist/fonts/"
 cp "$here/site/js/main.js" "$viewer/web/js/robot-view.js" "$dist/js/"
 cp "$urdf" "$dist/robots/aloha.urdf"
 cp "$project/robots/aloha/LICENSE.md" "$dist/robots/LICENSE.md"
@@ -75,7 +76,7 @@ fi
 
 importmap='{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}'
 importmap_hash="$(printf '%s' "$importmap" | openssl dgst -sha256 -binary | openssl base64 -A)"
-csp="default-src 'none'; script-src 'self' 'sha256-$importmap_hash'; style-src 'self'; img-src 'self' data: blob:; media-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; worker-src 'none'; manifest-src 'none'"
+csp="default-src 'none'; script-src 'self' 'sha256-$importmap_hash'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; media-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; worker-src 'none'; manifest-src 'none'"
 python3 -I - "$here/site/index.html" "$dist/index.html" "$importmap" "$csp" <<'PY'
 import sys
 source, target, importmap, csp = sys.argv[1:5]

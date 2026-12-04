@@ -1,9 +1,9 @@
 import { jointPositions } from "./ik-methods.js";
 
-const LINK_COLOR = "#7dd3fc";
-const JOINT_COLOR = "#e2e8f0";
-const BASE_COLOR = "#94a3b8";
-const GHOST_COLORS = ["#f472b6", "#facc15"];
+const LINK_COLOR = "#1c1a17";
+const JOINT_COLOR = "#6b655d";
+const BASE_COLOR = "#1c1a17";
+const GHOST_COLORS = ["#6b655d", "#b5470b"];
 
 /** Renders the arm on a <canvas> and turns clicks into world (x, y) meters. */
 export class PhysicsView {
@@ -86,7 +86,7 @@ export class PhysicsView {
   }
 
   _drawGround(ctx) {
-    ctx.strokeStyle = "#334155";
+    ctx.strokeStyle = "#e4dfd8";
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(0, this.originY);
@@ -97,7 +97,7 @@ export class PhysicsView {
   _drawReachEnvelope(ctx) {
     const maxReach = this.lengths.reduce((a, b) => a + b, 0);
     const p = this.toPixel(0, 0);
-    ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
+    ctx.strokeStyle = "rgba(107, 101, 93, 0.35)";
     ctx.setLineDash([4, 6]);
     ctx.beginPath();
     ctx.arc(p.x, p.y, maxReach * this.pixelsPerMeter, 0, Math.PI * 2);
@@ -132,7 +132,7 @@ export class PhysicsView {
 
   _drawTarget(ctx, target) {
     const p = this.toPixel(target.x, target.y);
-    ctx.strokeStyle = "#34d399";
+    ctx.strokeStyle = "#f26b1d";
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(p.x, p.y, 9, 0, Math.PI * 2);
@@ -155,7 +155,7 @@ export class PhysicsView {
     const p = this.toPixel(marker.x, marker.y);
     const fade = 1 - age / 1400;
     ctx.globalAlpha = Math.max(0, fade);
-    ctx.strokeStyle = marker.kind === "force" ? "#fb7185" : "#34d399";
+    ctx.strokeStyle = marker.kind === "force" ? "#1c1a17" : "#f26b1d";
     ctx.lineWidth = 2;
     const r = 10 + (1 - fade) * 14;
     ctx.beginPath();

@@ -1,38 +1,93 @@
-:root {
-  --ink: #f4f1ea;
-  --accent: #ff4d6d;
-  --bg: #1a1628;
-  --panel: rgba(18, 16, 28, 0.62);
-  --line: rgba(255, 255, 255, 0.16);
+@font-face {
+  font-family: "Archivo";
+  src: url("fonts/archivo.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
 }
 
-* { box-sizing: border-box; }
+@font-face {
+  font-family: "Source Sans 3";
+  src: url("fonts/source-sans-3.woff2") format("woff2");
+  font-weight: 200 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Source Sans 3";
+  src: url("fonts/source-sans-3-italic.woff2") format("woff2");
+  font-weight: 200 900;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("fonts/jetbrains-mono.woff2") format("woff2");
+  font-weight: 100 800;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light;
+  --paper: #ffffff;
+  --mist: #f7f5f2;
+  --rule: #e4dfd8;
+  --slate: #6b655d;
+  --ink: #1c1a17;
+  --signal: #f26b1d;
+  --signal-soft: #fde6d6;
+  --ember: #b5470b;
+  --ember-deep: #9a3c08;
+  --display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --body: "Source Sans 3", "Helvetica Neue", Arial, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+:focus-visible { outline: 3px solid var(--signal); outline-offset: 2px; border-radius: 2px; }
+
+a { color: var(--ember); text-decoration-thickness: 1px; text-underline-offset: 0.2em; }
+a:hover { color: var(--ember-deep); text-decoration-thickness: 2px; }
 
 html, body {
   margin: 0;
   height: 100%;
   overflow: hidden;
-  background: var(--bg);
+  background: var(--paper);
   color: var(--ink);
-  font: 15px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font: 400 15px/1.45 var(--body);
+  font-kerning: normal;
 }
 
-.stage { position: fixed; inset: 0; }
+.stage { position: fixed; inset: 0; background: var(--paper); }
 #canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 
 header { position: absolute; top: 16px; left: 16px; right: 16px; pointer-events: none; }
-h1 { margin: 0; font-size: clamp(20px, 3vw, 30px); letter-spacing: -0.02em; font-weight: 800; }
-h1 .x { color: var(--accent); }
+h1 { margin: 0; font-family: var(--display); font-size: clamp(20px, 3vw, 30px); line-height: 1.1; letter-spacing: -0.02em; font-weight: 700; font-stretch: 92%; color: var(--ink); text-wrap: balance; }
+h1 .x { color: var(--signal); }
 
 .sound {
   position: absolute; right: 16px; bottom: 48px;
-  font: inherit; font-weight: 600; color: #fff;
-  padding: 10px 18px; border-radius: 999px; border: 1px solid var(--accent);
-  background: var(--accent); cursor: pointer;
+  font: 600 15px/1 var(--body); color: var(--paper);
+  padding: 10px 16px; border-radius: 6px; border: 1px solid var(--ember);
+  background: var(--ember); cursor: pointer;
 }
+.sound:hover { background: var(--ember-deep); border-color: var(--ember-deep); }
+.sound[hidden] { display: none; }
 
 .credit {
   position: absolute; left: 16px; right: 16px; bottom: 16px;
-  text-align: center; color: #d8d4e6; font-size: 12px;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9), 0 0 12px rgba(0, 0, 0, 0.6);
+  text-align: center; color: var(--slate); font-size: 12px; line-height: 1.4;
+  width: fit-content; max-width: calc(100% - 32px); margin: 0 auto;
+  padding: 4px 10px; border-radius: 6px; background: rgba(255, 255, 255, 0.86);
+}
+
+@media (max-width: 600px) {
+  .sound { left: 16px; right: 16px; bottom: 64px; justify-content: center; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
 }
