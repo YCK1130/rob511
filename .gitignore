@@ -6,3 +6,4 @@ submission*.tar.gz
 __pycache__/
 *.pyc
 *-student-kit.zip
+*.docx
