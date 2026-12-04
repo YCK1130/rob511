@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MBot Omni Navigation</title>
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <main class="stage">
+    <canvas id="canvas"></canvas>
+    <header class="hud">
+      <div class="title">
+        <h1>MBot Omni <span class="x">·</span> Navigation</h1>
+        <p>SLAM map frame · metres · click the map to choose a goal</p>
+      </div>
+      <div id="status" class="pill">connecting</div>
+    </header>
+    <footer class="credit"><span id="cursor"></span></footer>
+  </main>
+
+  <aside class="side">
+    <section class="card">
+      <div class="card-head">
+        <h2>MBot Bridge</h2>
+        <span id="robotState" class="chip">not set</span>
+      </div>
+      <form id="endpointForm" class="endpoint">
+        <label>Host or IP<input id="host" autocomplete="off" spellcheck="false" placeholder="mbot.local" required /></label>
+        <label>Port<input id="port" type="number" min="1" max="65535" value="5005" required /></label>
+        <button type="submit" class="primary">Connect</button>
+      </form>
+      <p id="robotDetail" class="hint mono">Enter the robot's MBot Bridge address (port 5005 by default).</p>
+      <dl class="readout">
+        <dt>x</dt><dd id="poseX">—</dd>
+        <dt>y</dt><dd id="poseY">—</dd>
+        <dt>θ</dt><dd id="poseTheta">—</dd>
+        <dt>odom</dt><dd id="odometry" class="wide">—</dd>
+        <dt>Δ</dt><dd id="frameGap" class="wide">—</dd>
+      </dl>
+      <p class="hint">odom is MBOT_ODOMETRY. Δ is SLAM minus odometry. If Δ is large, a path given in the SLAM frame is followed in a shifted or rotated frame.</p>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Map</h2>
+        <label class="switch"><input type="checkbox" id="follow" checked /> follow robot</label>
+      </div>
+      <div class="controls">
+        <button id="refreshMap">Read map</button>
+        <label class="switch"><input type="checkbox" id="autoMap" /> every 5 s</label>
+      </div>
+      <p id="mapInfo" class="hint mono">No map yet.</p>
+      <label class="inline">Reset channel<input id="resetChannel" autocomplete="off" spellcheck="false" value="MBOT_SYSTEM_RESET" /></label>
+      <button id="resetSlam" class="danger">Reset SLAM map</button>
+    </section>
+
+    <section class="card">
+      <h2>Navigate</h2>
+      <dl class="readout">
+        <dt>goal</dt><dd id="goal" class="wide">click the map</dd>
+      </dl>
+      <label class="inline">Clearance (m)<input id="clearance" type="number" min="0" max="1" step="0.01" value="0.15" /></label>
+      <label class="inline">Arrival tolerance (m)<input id="tolerance" type="number" min="0.02" max="0.5" step="0.01" value="0.08" /></label>
+      <label class="inline">Send mode<select id="mode"><option value="stepwise">stepwise</option><option value="whole">whole</option></select></label>
+      <label class="switch"><input type="checkbox" id="holdHeading" checked /> whole: hold heading until the last waypoint</label>
+      <p id="mission" class="hint mono" hidden></p>
+      <div class="controls">
+        <button id="plan">Plan path</button>
+        <button id="send" class="primary" disabled>Send path</button>
+      </div>
+      <button id="stop" class="danger">■ Stop robot</button>
+      <ol id="path" class="path-list"></ol>
+      <p id="navInfo" class="hint">A sent path is not an acknowledgement. Watch the pose, and keep the physical E-stop in reach.</p>
+    </section>
+  </aside>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

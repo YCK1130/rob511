@@ -1,0 +1,60 @@
+<?xml version="1.0"?>
+<robot name="mbot_omni">
+  <link name="base_footprint"/>
+
+  <joint name="base_joint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+
+  <link name="base_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <mesh filename="meshes/omni.glb" scale="1 1 1"/>
+      </geometry>
+    </visual>
+  </link>
+
+  <joint name="wheel_back_joint" type="continuous">
+    <parent link="base_link"/>
+    <child link="wheel_back_link"/>
+    <origin xyz="-0.1042 0 0.0484" rpy="0 0 3.14159265359"/>
+    <axis xyz="1 0 0"/>
+    <limit effort="1" velocity="20"/>
+  </joint>
+  <link name="wheel_back_link"/>
+
+  <joint name="wheel_front_left_joint" type="continuous">
+    <parent link="base_link"/>
+    <child link="wheel_front_left_link"/>
+    <origin xyz="0.0527 0.0917 0.0484" rpy="0 0 1.04719755120"/>
+    <axis xyz="1 0 0"/>
+    <limit effort="1" velocity="20"/>
+  </joint>
+  <link name="wheel_front_left_link"/>
+
+  <joint name="wheel_front_right_joint" type="continuous">
+    <parent link="base_link"/>
+    <child link="wheel_front_right_link"/>
+    <origin xyz="0.0546 -0.0906 0.0484" rpy="0 0 -1.04719755120"/>
+    <axis xyz="1 0 0"/>
+    <limit effort="1" velocity="20"/>
+  </joint>
+  <link name="wheel_front_right_link"/>
+
+  <joint name="lidar_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="lidar_link"/>
+    <origin xyz="-0.0114 0 0.1719" rpy="0 0 0"/>
+  </joint>
+  <link name="lidar_link"/>
+
+  <joint name="camera_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="camera_link"/>
+    <origin xyz="0.0866 0 0.1069" rpy="0 0 0"/>
+  </joint>
+  <link name="camera_link"/>
+</robot>
